@@ -2,6 +2,7 @@ package app.gitsync.git
 
 import app.gitsync.data.RepoEntry
 import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.lib.BranchTrackingStatus
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.Repository
 import java.io.ByteArrayOutputStream
@@ -20,7 +21,8 @@ reset [--soft|--mixed|--hard] [rev], restore <path>
 revert <rev>, cherry-pick <rev>
 stash [list|pop|apply|drop], tag [name] [-d name]
 remote [-v], remote set-url origin <url>
-apply <file.patch>, am <file.patch>"""
+apply <file.patch>, am <file.patch>
+Phone folders work as paths: ~/storage/downloads/fix.patch"""
 
     fun split(line: String): List<String> {
         val out = ArrayList<String>()
@@ -40,7 +42,76 @@ apply <file.patch>, am <file.patch>"""
         return out
     }
 
-    fun run(e: RepoEntry, token: String, who: PersonIdent, line: String): String {
+    /** Maps the Termux and shell spellings of phone folders onto shared storage; other paths are relative to the repo. */
+    fun resolvePath(path: String, repo: File, storage: File): File {
+        val folders = listOf(
+            "~/storage/downloads" to "Download", "~/storage/shared" to "", "~/storage/dcim" to "DCIM",
+            "~/storage/pictures" to "Pictures", "~/storage/music" to "Music", "~/storage/movies" to "Movies",
+            "~/downloads" to "Download", "~/Download" to "Download", "~/Downloads" to "Download", "~" to "",
+        )
+        for ((prefix, folder) in folders) {
+            if (path == prefix || path.startsWith("$prefix/")) {
+                val base = if (folder.isEmpty()) storage else File(storage, folder)
+                val rest = path.removePrefix(prefix).trimStart('/')
+                return if (rest.isEmpty()) base else File(base, rest)
+            }
+        }
+        return File(path).let { if (it.isAbsolute) it else File(repo, path) }
+    }
+
+    /** Finds a patch by path; `*` in the file name is allowed when it matches exactly one file. */
+    private fun findPatch(path: String, repo: File, storage: File): File {
+        val f = resolvePath(path, repo, storage)
+        if (f.isFile) return f
+        val siblings = f.parentFile?.listFiles().orEmpty().filter { it.isFile }
+        if ('*' in f.name) {
+            val glob = Regex(f.name.split('*').joinToString(".*") { Regex.escape(it) })
+            val hits = siblings.filter { glob.matches(it.name) }
+            if (hits.size == 1) return hits[0]
+            if (hits.size > 1) error("Several files match, pick one:\n" + hits.map { it.name }.sorted().joinToString("\n"))
+        }
+        val patches = siblings.map { it.name }.filter { it.endsWith(".patch") || it.endsWith(".diff") }.sorted()
+        error("No such file: ${f.path}" + if (patches.isEmpty()) "" else "\nPatch files in that folder:\n" + patches.joinToString("\n"))
+    }
+
+    private fun status(g: Git): String {
+        val s = g.status().call()
+        val branch = g.repository.branch
+        return buildString {
+            appendLine("On branch $branch")
+            BranchTrackingStatus.of(g.repository, branch)?.let { t ->
+                val up = Repository.shortenRefName(t.remoteTrackingBranch)
+                fun commits(n: Int) = "$n commit${if (n == 1) "" else "s"}"
+                appendLine(
+                    when {
+                        t.aheadCount > 0 && t.behindCount > 0 -> "Your branch and '$up' have diverged (${t.aheadCount} ahead, ${t.behindCount} behind)."
+                        t.aheadCount > 0 -> "Your branch is ahead of '$up' by ${commits(t.aheadCount)}."
+                        t.behindCount > 0 -> "Your branch is behind '$up' by ${commits(t.behindCount)}."
+                        else -> "Your branch is up to date with '$up'."
+                    }
+                )
+            }
+            fun group(title: String, files: List<Pair<String, String>>) {
+                if (files.isEmpty()) return
+                appendLine()
+                appendLine("$title:")
+                files.sortedBy { it.second }.forEach { (kind, path) -> appendLine("  $kind$path") }
+            }
+            group("Unmerged paths", s.conflicting.map { "both modified:  " to it })
+            group(
+                "Changes to be committed",
+                s.added.map { "new file:  " to it } + s.changed.map { "modified:  " to it } + s.removed.map { "deleted:   " to it },
+            )
+            group("Changes not staged", s.modified.map { "modified:  " to it } + s.missing.map { "deleted:   " to it })
+            group("Untracked files", s.untracked.map { "" to it })
+            if (s.isClean) { appendLine(); appendLine("nothing to commit, working tree clean") }
+        }.trimEnd()
+    }
+
+    fun run(
+        e: RepoEntry, token: String, who: PersonIdent, line: String,
+        storage: File = File("/storage/emulated/0"),
+    ): String {
         var args = split(line)
         if (args.firstOrNull() == "git") args = args.drop(1)
         val cmd = args.firstOrNull() ?: return HELP
@@ -51,29 +122,11 @@ apply <file.patch>, am <file.patch>"""
         fun word(what: String) = words.firstOrNull() ?: error("Missing $what")
         fun only(vararg allowed: String) = flags.firstOrNull { it !in allowed }?.let { error("Unsupported option: $it") }
         fun open() = Git.open(File(e.path))
-        fun patchFile(): ByteArray {
-            val p = word("patch file")
-            val f = File(p).let { if (it.isAbsolute) it else File(e.path, p) }
-            require(f.isFile) { "No such file: $p" }
-            return f.readBytes()
-        }
+        fun patchFile(): ByteArray = findPatch(word("patch file"), File(e.path), storage).readBytes()
 
         return when (cmd) {
             "help" -> HELP
-            "status" -> open().use { g ->
-                val s = g.status().call()
-                buildString {
-                    appendLine("On branch ${g.repository.branch}")
-                    fun group(title: String, files: Collection<String>) {
-                        if (files.isNotEmpty()) { appendLine("$title:"); files.sorted().forEach { appendLine("  $it") } }
-                    }
-                    group("Conflicts", s.conflicting)
-                    group("Staged", s.added + s.changed + s.removed)
-                    group("Modified", s.modified + s.missing)
-                    group("Untracked", s.untracked)
-                    if (s.isClean) appendLine("Working tree clean")
-                }.trimEnd()
-            }
+            "status" -> open().use { status(it) }
             "log" -> open().use { g ->
                 val n = rest.indexOf("-n").takeIf { it >= 0 }?.let { rest.getOrNull(it + 1)?.toIntOrNull() } ?: 20
                 val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)

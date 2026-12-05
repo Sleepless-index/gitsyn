@@ -13,14 +13,14 @@ import app.gitsync.git.GitActions
 /** "+" on the Files tab. */
 @Composable
 fun AddFileSheet(vm: AppViewModel, set: (SheetKind?) -> Unit) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) vm.copyIn(uri)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        vm.copyIn(uris)
         set(null)
     }
     BottomSheet({ set(null) }) {
         Txt("Add", 20, FontWeight.Bold)
         SheetRow(Icons.Default.NoteAdd, "New file") { set(SheetKind.NewItem(false)) }
-        SheetRow(Icons.Default.FileUpload, "Upload file") { picker.launch("*/*") }
+        SheetRow(Icons.Default.FileUpload, "Upload files") { picker.launch("*/*") }
         SheetRow(Icons.Default.CreateNewFolder, "New directory") { set(SheetKind.NewItem(true)) }
     }
 }

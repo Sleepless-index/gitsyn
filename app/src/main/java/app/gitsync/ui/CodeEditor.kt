@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 
@@ -104,7 +105,8 @@ private class CodeView(
 fun CodeEditor(path: String, initial: String, handle: EditorHandle, onChange: () -> Unit) {
     val p = pal()
     AndroidView(
-        modifier = Modifier.fillMaxSize().background(p.bgSurface).navigationBarsPadding().imePadding(),
+        // platform views draw past their bounds unless clipped, which put scrolled text over the header
+        modifier = Modifier.fillMaxSize().background(p.bgSurface).navigationBarsPadding().imePadding().clipToBounds(),
         factory = { ctx ->
             CodeView(ctx, path, initial, SyntaxColors(p.dark), p.text.toArgb(), p.accent.toArgb(), onChange)
                 .also { handle.view = it.edit }

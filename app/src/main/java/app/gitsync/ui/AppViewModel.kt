@@ -3,6 +3,7 @@ package app.gitsync.ui
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Environment
 import android.os.Process
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -216,7 +217,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(busy = it.busy + id) }
         viewModelScope.launch(Dispatchers.IO) {
             val entry = try {
-                val out = Console.run(e, store.token(id), author(), line)
+                val out = Console.run(e, store.token(id), author(), line, Environment.getExternalStorageDirectory())
                 syncBranch(id)
                 ConsoleEntry(line, out.take(60_000), true)
             } catch (t: Throwable) {
@@ -600,16 +601,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun copyIn(uri: Uri) {
+    fun copyIn(uris: List<Uri>) {
         val e = _d.value.repoId?.let { repo(it) } ?: return
+        if (uris.isEmpty()) return
+        // fixed up front so browsing elsewhere mid-copy doesn't scatter the files
+        val folder = File(e.path, _d.value.sub)
         viewModelScope.launch(Dispatchers.IO) {
             val cr = getApplication<Application>().contentResolver
-            val name = cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-                ?: "upload_${System.currentTimeMillis()}"
-            val dest = File(File(e.path, _d.value.sub), safeName(name))
-            runCatching { cr.openInputStream(uri)?.use { i -> dest.outputStream().use { o -> i.copyTo(o) } } }
-                .onFailure { toast("Upload failed: ${it.message}") }
+            val taken = HashSet<String>()
+            var failed = 0
+            uris.forEachIndexed { i, uri ->
+                runCatching {
+                    val shown = cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                        ?: "upload_${System.currentTimeMillis()}_$i"
+                    var name = safeName(shown)
+                    // two picks can share a name when they come from different folders
+                    if (!taken.add(name)) name = "${i}_$name".also { taken.add(it) }
+                    val input = cr.openInputStream(uri) ?: error("Can't read $name")
+                    input.use { from -> File(folder, name).outputStream().use { from.copyTo(it) } }
+                }.onFailure { failed++ }
+            }
+            val ok = uris.size - failed
+            if (failed > 0) toast("Uploaded $ok, $failed failed")
+            else if (ok > 1) toast("Uploaded $ok files")
             reloadDetailBlocking(); refreshStatus(e)
         }
     }

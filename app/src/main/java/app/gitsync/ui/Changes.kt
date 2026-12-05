@@ -111,6 +111,8 @@ private fun ChangeRow(
     GCard(Modifier.fillMaxWidth().animateContentSize()) {
         Row(Modifier.clickable { open = !open }.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked, onCheck, enabled = selectable, colors = CheckboxDefaults.colors(checkedColor = p.accent))
+            FileIcon(c.path, 16)
+            Spacer(Modifier.width(8.dp))
             Txt(c.path, 12, mono = true, maxLines = 2, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
             Spacer(Modifier.width(8.dp))
             Txt(c.kind.uppercase(), 10, FontWeight.Bold, color)

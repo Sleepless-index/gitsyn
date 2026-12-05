@@ -2,6 +2,7 @@ package app.gitsync
 
 import app.gitsync.data.RepoEntry
 import app.gitsync.git.Console
+import app.gitsync.git.FileTypes
 import app.gitsync.git.GitActions
 import app.gitsync.git.GitOps
 import app.gitsync.git.Ssh
@@ -31,6 +32,30 @@ class GitTest {
 
     private fun git(e: RepoEntry, line: String) = Console.run(e, "", who, line)
     private fun file(e: RepoEntry, name: String) = File(e.path, name)
+
+    @Test fun consoleStatusAndPhonePaths() {
+        val e = repo("r")
+        assertEquals("On branch main\n\nnothing to commit, working tree clean", git(e, "status"))
+        file(e, "a.txt").writeText("one\n2\nthree\n")
+        assertTrue(git(e, "status").contains("Changes not staged:\n  modified:  a.txt"))
+        val storage = tmp.newFolder("storage")
+        val patch = File(storage, "Download/fix.patch").apply { parentFile!!.mkdirs() }
+        patch.writeText("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,3 @@\n one\n-2\n+deux\n three\n")
+        val missing = runCatching { Console.run(e, "", who, "git apply ~/storage/downloads/.patch", storage) }
+        assertTrue(missing.exceptionOrNull()!!.message!!.contains("fix.patch"))
+        Console.run(e, "", who, "git apply ~/storage/downloads/*.patch", storage)
+        assertEquals("one\ndeux\nthree\n", file(e, "a.txt").readText())
+    }
+
+    @Test fun fileIconsByName() {
+        val expected = mapOf(
+            ".gitignore" to "git", "README.md" to "readme", "eslint.config.mjs" to "eslint",
+            "next-env.d.ts" to "typescript-def", "next.config.ts" to "next", "package.json" to "nodejs",
+            "package-lock.json" to "nodejs", "tailwind.config.ts" to "tailwindcss", "tsconfig.json" to "tsconfig",
+            "src/Main.kt" to "kotlin", "page.tsx" to "react_ts", "util.ts" to "typescript", "whatever.zzz" to "file",
+        )
+        assertEquals(expected, expected.keys.associateWith { FileTypes.of(it) })
+    }
 
     @Test fun partialCommitDiscardAndStash() {
         val e = repo("r")

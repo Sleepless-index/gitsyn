@@ -26,7 +26,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import app.gitsync.data.*
-import app.gitsync.git.isImage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -58,7 +57,6 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
                 )
                 if (commit == null) Txt(e.branch, 12, color = p.muted, mono = true, maxLines = 1)
             }
-            IconBtn(Icons.Default.AccountTree) { tree = true }
             if (busy) {
                 Box(Modifier.size(44.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent) }
             } else IconBtn(Icons.Default.Sync) { vm.sync(e.id) }
@@ -99,7 +97,7 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
                 val shown = s.commit
                 when {
                     shown != null -> CommitDetailView(vm, shown) { openSheet(SheetKind.Commit(e.id, shown.commit.sha)) }
-                    s.tab == 0 -> FilesTab(vm, e, st, s, openSheet)
+                    s.tab == 0 -> FilesTab(vm, e, st, s, { tree = true }, openSheet)
                     s.tab == 1 -> CommitsTab(vm, s)
                     s.tab == 2 -> ChangesTab(vm, e, s, busy, openSheet)
                     else -> ConsoleTab(vm, s, busy)
@@ -179,8 +177,32 @@ private fun DockButton(
 
 // ---------------- Files ----------------
 
+/** Square-ish button that sits beside the branch picker. */
 @Composable
-private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailState, openSheet: (SheetKind) -> Unit) {
+private fun BarButton(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+    val p = pal()
+    val shape = RoundedCornerShape(6.dp)
+    Row(
+        Modifier.height(36.dp).widthIn(min = 40.dp).clip(shape).background(p.bgSurface).border(1.dp, p.border, shape)
+            .clickable(onClick = onClick).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+        content = content,
+    )
+}
+
+/** Marks a file whose latest content isn't in any commit yet. */
+@Composable
+private fun StateTag(text: String, color: Color) {
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        Modifier.clip(shape).background(color.copy(alpha = 0.14f)).border(1.dp, color.copy(alpha = 0.45f), shape)
+            .padding(horizontal = 6.dp, vertical = 1.dp)
+    ) { Txt(text, 11, FontWeight.SemiBold, color, maxLines = 1) }
+}
+
+@Composable
+private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailState, onTree: () -> Unit, openSheet: (SheetKind) -> Unit) {
     val p = pal()
     var pushOpen by remember { mutableStateOf(false) }
     val latest = d.commits.firstOrNull()
@@ -226,6 +248,7 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
         // action bar
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BarButton(onTree) { Icon(Icons.Default.AccountTree, "File tree", Modifier.size(18.dp), tint = p.text) }
                 Row(
                     Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(6.dp)).background(p.bgSurface)
                         .border(1.dp, p.border, RoundedCornerShape(6.dp))
@@ -236,7 +259,10 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                     Txt(e.branch, 13, mono = true, maxLines = 1, modifier = Modifier.weight(1f))
                     Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp), tint = p.muted)
                 }
-                ActionBtn("", Icons.Default.Add) { openSheet(SheetKind.Add) }
+                BarButton({ openSheet(SheetKind.Add) }) {
+                    Icon(Icons.Default.Add, "Add", Modifier.size(18.dp), tint = p.text)
+                    Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp), tint = p.muted)
+                }
             }
         }
         // diverged / behind banner
@@ -284,10 +310,23 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                         Modifier.fillMaxWidth().clickable { if (f.isDir) vm.navigate(f.name) else vm.openFile(f.name) }.padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(if (f.isDir) Icons.Default.Folder else if (isImage(f.name)) Icons.Default.Image else Icons.Default.Description, null, Modifier.size(18.dp), tint = if (f.isDir) p.accent else p.muted)
+                        if (f.isDir) Icon(Icons.Default.Folder, null, Modifier.size(18.dp), tint = p.accent)
+                        else FileIcon(f.name)
                         Spacer(Modifier.width(10.dp))
                         Txt(f.name, 14, maxLines = 1, modifier = Modifier.weight(1f))
-                        d.fileTimes?.let { times -> Txt(times[f.name]?.let { ago(it) } ?: "uncommitted", 11, color = p.muted) }
+                        d.fileTimes?.let { times ->
+                            val path = if (d.sub.isEmpty()) f.name else "${d.sub}/${f.name}"
+                            val changed = d.changes.any { it.path == path || f.isDir && it.path.startsWith("$path/") }
+                            val time = times[f.name]
+                            Spacer(Modifier.width(8.dp))
+                            when {
+                                // folders keep their date unless nothing in them has been committed
+                                changed && (!f.isDir || time == null) -> StateTag("Uncommitted", p.warn)
+                                time != null -> Txt(ago(time), 11, color = p.muted)
+                                !f.isDir -> StateTag("Ignored", p.muted)
+                                else -> {}
+                            }
+                        }
                     }
                 }
             }
@@ -408,6 +447,7 @@ private fun CommitDetailView(vm: AppViewModel, cd: CommitDetail, onActions: () -
                     Modifier.fillMaxWidth().clickable { open = !open }.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    FileIcon(f.path, 16)
                     Txt(f.path, 12, mono = true, maxLines = 2, modifier = Modifier.weight(1f))
                     Txt("+${f.added}", 12, FontWeight.SemiBold, p.ok)
                     if (f.removed > 0) Txt("-${f.removed}", 12, FontWeight.SemiBold, p.danger)

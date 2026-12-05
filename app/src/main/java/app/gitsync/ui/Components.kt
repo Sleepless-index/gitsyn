@@ -63,7 +63,8 @@ fun Txt(
     Text(
         text, modifier, color = color, fontSize = size.sp, fontWeight = weight,
         fontFamily = if (mono) FontFamily.Monospace else null,
-        maxLines = maxLines, overflow = TextOverflow.Ellipsis, softWrap = softWrap,
+        // ellipsis without wrapping would cut multi-line text down to its first line
+        maxLines = maxLines, overflow = if (softWrap) TextOverflow.Ellipsis else TextOverflow.Clip, softWrap = softWrap,
     )
 }
 
@@ -339,13 +340,14 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () ->
 fun ago(t: Long): String {
     if (t <= 0) return "never"
     val s = (System.currentTimeMillis() - t) / 1000
+    fun unit(n: Long, name: String) = "$n $name${if (n == 1L) "" else "s"} ago"
     return when {
         s < 60 -> "just now"
-        s < 3600 -> "${s / 60}m ago"
-        s < 86400 -> "${s / 3600}h ago"
-        s < 86400L * 60 -> "${s / 86400}d ago"
-        s < 86400L * 365 -> "${s / (86400L * 30)}mo ago"
-        else -> "${s / (86400L * 365)}y ago"
+        s < 3600 -> unit(s / 60, "minute")
+        s < 86400 -> unit(s / 3600, "hour")
+        s < 86400L * 30 -> unit(s / 86400, "day")
+        s < 86400L * 365 -> unit((s / (86400L * 30)).coerceAtMost(11), "month")
+        else -> unit(s / (86400L * 365), "year")
     }
 }
 

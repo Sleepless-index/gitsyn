@@ -30,7 +30,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.gitsync.data.RepoEntry
-import app.gitsync.git.isImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -82,16 +81,6 @@ private suspend fun search(root: String, query: String): List<Node> = withContex
         }
     }
     out
-}
-
-private fun fileColor(name: String, fallback: Color): Color = when (name.substringAfterLast('.').lowercase()) {
-    "ts", "tsx", "js", "jsx", "mjs" -> Color(0xFF22B8CF)
-    "css", "scss", "md" -> Color(0xFF4DABF7)
-    "kt", "kts" -> Color(0xFFB197FC)
-    "json", "yml", "yaml", "toml" -> Color(0xFFF0B429)
-    "py" -> Color(0xFF69B36C)
-    "html", "xml", "svg", "gitignore", "rs", "java" -> Color(0xFFF76707)
-    else -> fallback
 }
 
 /** GitLab-style tree that slides in from the left. Drawn in-window so the back gesture closes it. */
@@ -155,10 +144,7 @@ fun FileTreeDrawer(vm: AppViewModel, e: RepoEntry, current: String, state: TreeS
                                 Icon(if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = p.muted)
                                 Icon(if (expanded) Icons.Default.FolderOpen else Icons.Default.Folder, null, Modifier.size(18.dp), tint = p.muted)
                             } else {
-                                Icon(
-                                    if (isImage(n.name)) Icons.Default.Image else Icons.Default.Description, null,
-                                    Modifier.size(18.dp), tint = fileColor(n.name, p.muted),
-                                )
+                                FileIcon(n.name)
                             }
                             Txt(n.name, 14, if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = if (searching) 2 else 1)
                         }

@@ -18,3 +18,5 @@ Android git client (Kotlin, Jetpack Compose, JGit). UI ported from the GitLab-st
 ## Build
 GitHub Actions builds a debug APK on every push to main (.github/workflows/build.yml).
 Local: `gradle :app:assembleDebug` (needs JDK 17 + Android SDK 34).
+
+File icons come from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT, licence in `app/src/main/assets/licenses`).
