@@ -1,7 +1,15 @@
 package app.gitsync.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.*
@@ -20,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.gitsync.data.CloneProgress
 import app.gitsync.data.RepoState
 import app.gitsync.data.RepoStatus
 import android.widget.Toast
@@ -37,40 +44,64 @@ fun GitsyncApp(vm: AppViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf<SheetKind?>(null) }
     val ctx = LocalContext.current
+    val storage = rememberStorageAccess()
+    val needsSetup = !storage.granted || ui.prefs.repoBase.isBlank()
 
     LaunchedEffect(ui.toast) {
         ui.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); vm.clearToast() }
     }
-    BackHandler(enabled = d.repoId != null) { vm.back() }
+    BackHandler(enabled = !needsSetup && d.repoId != null) { vm.back() }
+
+    // the last open repo / file are kept so they can still be drawn while sliding out
+    var shownDetail by remember { mutableStateOf(d) }
+    if (d.repoId != null) shownDetail = d
+    var shownFile by remember { mutableStateOf(d.file) }
+    if (d.file != null) shownFile = d.file
 
     GitsyncTheme(dark) {
         val p = pal()
         Surface(Modifier.fillMaxSize(), color = p.bgApp, contentColor = p.text) {
-            Box(Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                    Box(Modifier.weight(1f)) {
-                        when (tab) {
-                            0 -> ReposScreen(vm, ui) { sheet = SheetKind.Clone }
-                            1 -> ActivityScreen(vm, ui)
-                            else -> SettingsScreen(vm, ui)
+            Crossfade(needsSetup, label = "setup") { setup ->
+                if (setup) {
+                    SetupScreen(storage) { vm.setPrefs(ui.prefs.copy(repoBase = it)) }
+                } else Box(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                        AnimatedContent(tab, Modifier.weight(1f), transitionSpec = { slideFade(targetState > initialState) }, label = "tab") { t ->
+                            Box(Modifier.fillMaxSize()) {
+                                when (t) {
+                                    0 -> ReposScreen(vm, ui) { sheet = SheetKind.Clone }
+                                    1 -> ActivityScreen(vm, ui)
+                                    else -> SettingsScreen(vm, ui)
+                                }
+                            }
                         }
-                    }
-                    val attention = ui.repos.count { r -> needsAttention(ui.statuses[r.id]?.state ?: RepoState.OK) }
-                    if (attention > 0) {
-                        AttentionPin(attention) {
-                            ui.repos.firstOrNull { r -> needsAttention(ui.statuses[r.id]?.state ?: RepoState.OK) }
-                                ?.let { vm.openRepo(it.id) }
+                        val attention = ui.repos.count { r -> needsAttention(ui.statuses[r.id]?.state ?: RepoState.OK) }
+                        AnimatedVisibility(attention > 0) {
+                            AttentionPin(attention) {
+                                ui.repos.firstOrNull { r -> needsAttention(ui.statuses[r.id]?.state ?: RepoState.OK) }
+                                    ?.let { vm.openRepo(it.id) }
+                            }
                         }
+                        TabBar(tab) { tab = it }
                     }
-                    TabBar(tab) { tab = it }
-                }
-                AnimatedVisibility(
-                    visible = d.repoId != null,
-                    enter = slideInHorizontally { it },
-                    exit = slideOutHorizontally { it },
-                ) { DetailScreen(vm, ui, d) { sheet = it } }
+                    AnimatedVisibility(
+                        visible = d.repoId != null,
+                        enter = slideInHorizontally { it } + fadeIn(),
+                        exit = slideOutHorizontally { it } + fadeOut(),
+                    ) { DetailScreen(vm, ui, if (d.repoId != null) d else shownDetail) { sheet = it } }
 
-                SheetHost(vm, ui, sheet) { sheet = it }
+                    AnimatedVisibility(
+                        visible = d.file != null,
+                        enter = slideInVertically { it / 4 } + fadeIn(),
+                        exit = slideOutVertically { it / 4 } + fadeOut(),
+                    ) {
+                        (d.file ?: shownFile)?.let { FileScreen(vm, shownDetail.repoId, it, d.editFile) }
+                    }
+
+                    SheetHost(vm, ui, sheet) { sheet = it }
+
+                    ui.cloning?.takeIf { !it.hidden }?.let { CloneDialog(vm, it, ui.prefs.repoBase) }
+                }
             }
         }
     }
@@ -151,21 +182,25 @@ fun ReposScreen(vm: AppViewModel, ui: UiState, onAdd: () -> Unit) {
     ) {
         item {
             ScreenHeader("Projects") {
+                if (ui.cloning?.let { it.running && it.hidden } == true) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).clickable { vm.showClone() }, Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent)
+                    }
+                }
                 IconBtn(Icons.Default.Search) { searching = !searching; if (!searching) q = "" }
                 IconBtn(Icons.Default.Sync) { vm.fetchAll() }
                 IconBtn(Icons.Default.Add, onClick = onAdd)
             }
         }
         if (searching) item { Field(q, { q = it }, "Search projects") }
-        ui.cloning?.let { c -> item { CloneCard(c) } }
-        if (list.isEmpty() && ui.cloning == null) item {
+        if (list.isEmpty()) item {
             Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Txt("No projects yet", 16, FontWeight.SemiBold)
             }
         }
         items(list, key = { it.id }) { r ->
             val st = ui.statuses[r.id] ?: RepoStatus()
-            GCard(Modifier.fillMaxWidth(), onClick = { vm.openRepo(r.id) }) {
+            GCard(Modifier.animateItem().fillMaxWidth(), onClick = { vm.openRepo(r.id) }) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (r.owner.isNotBlank()) Txt("${r.owner} / ", 15, color = p.muted)
@@ -180,33 +215,6 @@ fun ReposScreen(vm: AppViewModel, ui: UiState, onAdd: () -> Unit) {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun CloneCard(c: CloneProgress) {
-    val p = pal()
-    GCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Txt("Cloning ${c.name}", 15, FontWeight.SemiBold, maxLines = 1)
-            Txt(c.path, 11, color = p.muted, mono = true, maxLines = 2)
-            c.finished.takeLast(4).forEach { Txt("✓ $it", 11, color = p.muted, mono = true, maxLines = 1) }
-            val fraction = if (c.total > 0) (c.done.toFloat() / c.total).coerceIn(0f, 1f) else null
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt(c.stage, 13, FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
-                Txt(
-                    when {
-                        fraction != null -> "${c.done}/${c.total} · ${(fraction * 100).toInt()}%"
-                        c.done > 0 -> "${c.done}"
-                        else -> ""
-                    },
-                    12, color = p.muted, mono = true,
-                )
-            }
-            val bar = Modifier.fillMaxWidth()
-            if (fraction != null) LinearProgressIndicator(progress = { fraction }, modifier = bar, color = p.accent, trackColor = p.bgRaised)
-            else LinearProgressIndicator(modifier = bar, color = p.accent, trackColor = p.bgRaised)
         }
     }
 }
@@ -251,7 +259,6 @@ fun ActivityScreen(vm: AppViewModel, ui: UiState) {
 fun SettingsScreen(vm: AppViewModel, ui: UiState) {
     val p = pal()
     val pr = ui.prefs
-    val storage = rememberStorageAccess()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ScreenHeader("Settings")
@@ -290,17 +297,22 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
         }
 
         GCard(Modifier.fillMaxWidth()) {
+            val toastCtx = LocalContext.current
+            val pickBase = rememberFolderPicker { path ->
+                if (path != null) vm.setPrefs(pr.copy(repoBase = path))
+                else Toast.makeText(toastCtx, BAD_FOLDER, Toast.LENGTH_LONG).show()
+            }
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt("Storage access", 15, FontWeight.SemiBold)
-                if (storage.granted) Txt("Granted", 13, color = p.ok)
-                else ActionBtn("Grant access", Icons.Default.Lock, filled = true) { storage.request() }
+                Txt("Repository folder", 15, FontWeight.SemiBold)
+                Txt(pr.repoBase, 12, color = p.muted, mono = true)
+                ActionBtn("Change", Icons.Default.FolderOpen) { pickBase() }
             }
         }
 
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Txt("About", 15, FontWeight.SemiBold)
-                Txt("Gitsync 0.2.0", 12, color = p.muted)
+                Txt("Gitsync 0.3.0", 12, color = p.muted)
             }
         }
         Spacer(Modifier.height(8.dp))

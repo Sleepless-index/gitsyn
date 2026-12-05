@@ -3,7 +3,9 @@
 Android git client (Kotlin, Jetpack Compose, JGit). UI ported from the GitLab-style HTML mockup.
 
 - Clone / add local repos over HTTPS with an access token (stored encrypted)
-- Folder picker with nested or direct clone, live clone progress
+- First-run setup: storage access and a default repository folder
+- Clone popup with nested or direct clone, live progress, cancel
+- File viewer and editor with syntax highlighting; image viewer
 - README rendering (Markdown + HTML), commit author avatars
 - Pull, push, force push (hold to confirm), commit all, branch switch
 - Files / Commits / Changes tabs, commit diffs, working-tree diffs

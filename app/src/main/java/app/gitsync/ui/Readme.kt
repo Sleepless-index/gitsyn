@@ -25,7 +25,7 @@ import org.commonmark.renderer.html.HtmlRenderer
 import java.io.File
 
 /** Placeholder origin that relative links and images in a README resolve against. */
-private const val HOST = "repo.invalid"
+internal const val HOST = "repo.invalid"
 
 private val extensions = listOf(
     TablesExtension.create(), StrikethroughExtension.create(),
@@ -101,7 +101,7 @@ fun ReadmeView(markdown: String, repoPath: String, sub: String) {
 }
 
 /** Serves an image from the working tree, never anything outside it. */
-private fun localFile(repoPath: String, url: Uri): WebResourceResponse {
+internal fun localFile(repoPath: String, url: Uri): WebResourceResponse {
     val empty = WebResourceResponse("text/plain", "utf-8", "".byteInputStream())
     return runCatching {
         val root = File(repoPath).canonicalFile

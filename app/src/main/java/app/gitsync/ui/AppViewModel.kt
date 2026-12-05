@@ -8,7 +8,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.gitsync.data.*
 import app.gitsync.git.Avatars
+import app.gitsync.git.FileDoc
 import app.gitsync.git.GitOps
+import app.gitsync.git.RepoFiles
 import app.gitsync.work.Scheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +30,7 @@ data class UiState(
     val busy: Set<String> = emptySet(),
     val prefs: Prefs = Prefs(),
     val log: List<LogEntry> = emptyList(),
-    val cloning: CloneProgress? = null,
+    val cloning: CloneUi? = null,
     val toast: String? = null,
 )
 
@@ -43,6 +45,8 @@ data class DetailState(
     val commits: List<CommitItem> = emptyList(),
     val changes: List<ChangeItem> = emptyList(),
     val commit: CommitDetail? = null,
+    val file: FileDoc? = null,
+    val editFile: Boolean = false, // open straight in the editor
     val loading: Boolean = false,
 )
 
@@ -54,6 +58,7 @@ fun parseUrl(url: String): Pair<String, String> {
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
+    @Volatile private var cancelRequested = false
     private val store = Store(app)
     private val authFailed: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -184,7 +189,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val now = System.currentTimeMillis()
             if (!force && now - lastEmit < 100) return
             lastEmit = now
-            _ui.update { s -> s.copy(cloning = s.cloning?.let(f)) }
+            updateClone { c -> c.copy(progress = c.progress?.let(f)) }
         }
 
         override fun start(totalTasks: Int) {}
@@ -207,36 +212,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        override fun isCancelled() = false
+        override fun isCancelled() = cancelRequested
     }
 
-    fun clone(url: String, name: String, path: String, user: String, token: String) {
-        if (url.isBlank()) { toast("Enter a repository URL"); return }
-        if (_ui.value.cloning != null) { toast("A clone is already running"); return }
-        val (owner, n) = parseUrl(url)
-        val nm = name.ifBlank { n }
-        _ui.update { it.copy(cloning = CloneProgress(nm, path)) }
+    private fun updateClone(f: (CloneUi) -> CloneUi) = _ui.update { s -> s.copy(cloning = s.cloning?.let(f)) }
+
+    /** Opens the clone popup, or brings back the one already running. */
+    fun prepareClone(url: String, name: String, user: String, token: String) {
+        if (_ui.value.cloning?.running == true) { toast("A clone is already running"); showClone(); return }
+        _ui.update { it.copy(cloning = CloneUi(url.trim(), name, user, token)) }
+    }
+
+    fun showClone() = updateClone { it.copy(hidden = false) }
+    fun hideClone() = updateClone { it.copy(hidden = true) }
+    fun dismissClone() = _ui.update { it.copy(cloning = null) }
+
+    fun cancelClone() {
+        cancelRequested = true
+        updateClone { it.copy(cancelling = true) }
+    }
+
+    fun startClone(path: String) {
+        val c = _ui.value.cloning ?: return
+        if (c.running) return
+        cancelRequested = false
+        updateClone { it.copy(progress = CloneProgress(c.name, path), error = null, cancelling = false) }
         viewModelScope.launch(Dispatchers.IO) {
             val dir = File(path)
             val existed = dir.exists()
             val wasEmpty = existed && dir.list()?.isEmpty() == true
-            try {
-                val branch = GitOps.clone(url.trim(), dir, user, token, cloneMonitor())
-                val id = UUID.randomUUID().toString()
-                store.setToken(id, token)
-                val e = RepoEntry(id, nm, owner, path, url.trim(), branch, user, false, System.currentTimeMillis())
-                store.saveRepos(store.repos() + e)
-                reloadRepos(); refreshStatus(e)
-                log(nm, "Clone", true, "Cloned to $path")
-                toast("Cloned $nm")
-            } catch (t: Throwable) {
-                // only remove what this clone created
+            // only remove what this clone created
+            fun cleanUp() {
                 if (!existed) dir.deleteRecursively()
                 else if (wasEmpty) dir.listFiles()?.forEach { it.deleteRecursively() }
-                log(nm, "Clone", false, t.message ?: "failed")
-                toast("Clone failed: ${t.message}")
-            } finally {
-                _ui.update { it.copy(cloning = null) }
+            }
+            try {
+                val branch = GitOps.clone(c.url, dir, c.user, c.token, cloneMonitor())
+                if (cancelRequested) error("Cancelled")
+                val id = UUID.randomUUID().toString()
+                store.setToken(id, c.token)
+                val e = RepoEntry(id, c.name, parseUrl(c.url).first, path, c.url, branch, c.user, false, System.currentTimeMillis())
+                store.saveRepos(store.repos() + e)
+                reloadRepos(); refreshStatus(e)
+                log(c.name, "Clone", true, "Cloned to $path")
+                if (_ui.value.cloning?.hidden == true) { dismissClone(); toast("Cloned ${c.name}") }
+                else updateClone { it.copy(doneId = id) }
+            } catch (t: Throwable) {
+                cleanUp()
+                if (cancelRequested) {
+                    log(c.name, "Clone", false, "Cancelled")
+                    dismissClone()
+                } else {
+                    val m = t.message ?: t.javaClass.simpleName
+                    log(c.name, "Clone", false, m)
+                    updateClone { it.copy(error = m, hidden = false) }
+                }
             }
         }
     }
@@ -315,14 +345,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTab(i: Int) = _d.update { it.copy(tab = i) }
 
-    fun navigate(name: String) {
-        _d.update { it.copy(sub = if (it.sub.isEmpty()) name else it.sub + "/" + name, fileTimes = null) }
-        reloadAsync()
+    fun navigate(name: String) = goTo(_d.value.sub.let { if (it.isEmpty()) name else "$it/$name" })
+
+    fun up() = goTo(_d.value.sub.substringBeforeLast('/', ""))
+
+    /** Listing and path change together so the folder transition never shows stale rows. */
+    fun goTo(sub: String) {
+        val id = _d.value.repoId ?: return
+        val e = repo(id) ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val files = runCatching { GitOps.files(e, sub) }.getOrDefault(emptyList())
+            val readme = runCatching { GitOps.readme(e, sub) }.getOrNull()
+            _d.update { if (it.repoId == id) it.copy(sub = sub, files = files, readme = readme, fileTimes = null) else it }
+            val times = runCatching { GitOps.fileTimes(e, sub) }.getOrDefault(emptyMap())
+            _d.update { if (it.repoId == id && it.sub == sub) it.copy(fileTimes = times) else it }
+        }
     }
 
-    fun up() {
-        _d.update { it.copy(sub = it.sub.substringBeforeLast('/', ""), fileTimes = null) }
-        reloadAsync()
+    // ---------- file viewer / editor ----------
+
+    fun openFile(name: String, edit: Boolean = false) {
+        val id = _d.value.repoId ?: return
+        val e = repo(id) ?: return
+        val rel = _d.value.sub.let { if (it.isEmpty()) name else "$it/$name" }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { RepoFiles.load(e.path, rel) }
+                .onSuccess { doc -> _d.update { if (it.repoId == id) it.copy(file = doc, editFile = edit) else it } }
+                .onFailure { toast("Couldn't open: ${it.message}") }
+        }
+    }
+
+    fun closeFile() = _d.update { it.copy(file = null, editFile = false) }
+
+    /** Returns false without writing if the file changed on disk since it was opened. */
+    suspend fun saveFile(doc: FileDoc, text: String, overwrite: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val id = _d.value.repoId ?: return@withContext true
+        val e = repo(id) ?: return@withContext true
+        try {
+            val saved = RepoFiles.save(e.path, doc, text, overwrite) ?: return@withContext false
+            _d.update { if (it.repoId == id) it.copy(file = saved, editFile = false) else it }
+            toast("Saved")
+            refreshStatus(e)
+            reloadAsync()
+        } catch (t: Throwable) {
+            toast("Couldn't save: ${t.message}")
+        }
+        true
     }
 
     fun openCommit(sha: String) {
@@ -378,6 +446,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // git doesn't track empty dirs; drop a .gitkeep so a new folder can be committed
             if (dir) runCatching { File(target, ".gitkeep").createNewFile() }
             reloadDetailBlocking(); refreshStatus(e)
+            if (!dir && target.isFile) openFile(n, edit = true)
         }
     }
 

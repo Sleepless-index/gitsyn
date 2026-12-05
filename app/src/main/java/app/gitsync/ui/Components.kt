@@ -1,6 +1,16 @@
 package app.gitsync.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -158,12 +168,22 @@ fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
+/** Set by SheetHost so a sheet can slide while its scrim fades. */
+val LocalSheetScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
+
+/** Slide + fade used when moving forward or back between sibling pages. */
+fun slideFade(forward: Boolean): ContentTransform {
+    val dir = if (forward) 1 else -1
+    return (slideInHorizontally(tween(220)) { dir * it / 5 } + fadeIn(tween(220)))
+        .togetherWith(slideOutHorizontally(tween(220)) { -dir * it / 5 } + fadeOut(tween(120)))
+}
+
 /**
  * Drawn inside the activity window on purpose. Material's ModalBottomSheet opens its own window whose
  * back callback outranks the keyboard, so a back swipe closed the whole sheet instead of the keyboard.
  * There is also no drag-to-dismiss, so swipes inside the sheet only scroll it.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalAnimationApi::class)
 @Composable
 fun BottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val p = pal()
@@ -176,13 +196,16 @@ fun BottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Un
         } else onDismiss()
     }
     BackHandler(onBack = back)
+    val slide = LocalSheetScope.current?.run {
+        Modifier.animateEnterExit(enter = slideInVertically(tween(260)) { it }, exit = slideOutVertically(tween(200)) { it })
+    } ?: Modifier
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
                 .clickable(interactionSource = null, indication = null, onClick = back)
         )
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().statusBarsPadding().padding(top = 24.dp)
+            Modifier.align(Alignment.BottomCenter).then(slide).fillMaxWidth().statusBarsPadding().padding(top = 24.dp)
                 .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.bgSurface)
                 .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
                 .imePadding().navigationBarsPadding()

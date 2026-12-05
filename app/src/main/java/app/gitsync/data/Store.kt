@@ -64,12 +64,14 @@ class Store(ctx: Context) {
         wifiOnly = sp.getBoolean("wifiOnly", true),
         authorName = sp.getString("authorName", "") ?: "",
         authorEmail = sp.getString("authorEmail", "") ?: "",
+        repoBase = sp.getString("repoBase", "") ?: "",
     )
 
     fun savePrefs(p: Prefs) {
         sp.edit().putString("theme", p.theme).putBoolean("autoSync", p.autoSync)
             .putInt("intervalMin", p.intervalMin).putBoolean("wifiOnly", p.wifiOnly)
-            .putString("authorName", p.authorName).putString("authorEmail", p.authorEmail).apply()
+            .putString("authorName", p.authorName).putString("authorEmail", p.authorEmail)
+            .putString("repoBase", p.repoBase).apply()
     }
 
     // ---- activity log ----

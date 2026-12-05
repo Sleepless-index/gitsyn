@@ -38,6 +38,21 @@ data class CommitItem(
 
 data class FileItem(val name: String, val isDir: Boolean)
 
+/** The clone popup: confirm (no progress yet) → running → done or failed. */
+data class CloneUi(
+    val url: String,
+    val name: String,
+    val user: String,
+    val token: String,
+    val progress: CloneProgress? = null,
+    val error: String? = null,
+    val doneId: String? = null,
+    val hidden: Boolean = false,
+    val cancelling: Boolean = false,
+) {
+    val running get() = progress != null && error == null && doneId == null
+}
+
 data class CloneProgress(
     val name: String,
     val path: String,
@@ -73,4 +88,5 @@ data class Prefs(
     val wifiOnly: Boolean = true,
     val authorName: String = "",
     val authorEmail: String = "",
+    val repoBase: String = "", // folder new clones go into, picked on first run
 )

@@ -1,6 +1,12 @@
 package app.gitsync.ui
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -17,7 +23,6 @@ import app.gitsync.data.RepoStatus
 import app.gitsync.git.GitOps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 sealed interface SheetKind {
     data object Clone : SheetKind
@@ -31,39 +36,43 @@ sealed interface SheetKind {
 fun SheetHost(vm: AppViewModel, ui: UiState, kind: SheetKind?, set: (SheetKind?) -> Unit) {
     val close = { set(null) }
     fun repo(id: String) = ui.repos.firstOrNull { it.id == id }
-    when (kind) {
-        null -> {}
-        SheetKind.Clone -> CloneSheet(vm, close)
-        is SheetKind.Settings -> repo(kind.id)?.let { RepoSettingsSheet(vm, it, set) }
-        is SheetKind.Force -> repo(kind.id)?.let { ForceSheet(vm, it, ui.statuses[it.id] ?: RepoStatus(), close) }
-        is SheetKind.Branch -> repo(kind.id)?.let { BranchSheet(vm, it, close) }
-        is SheetKind.NewItem -> NewItemDialog(kind.dir, { vm.createItem(it, kind.dir) }, close)
+    AnimatedContent(
+        targetState = kind,
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) using null },
+        label = "sheet",
+    ) { k ->
+        CompositionLocalProvider(LocalSheetScope provides this) {
+            Box(Modifier.fillMaxSize()) {
+                when (k) {
+                    null -> {}
+                    SheetKind.Clone -> AddSheet(vm, close)
+                    is SheetKind.Settings -> repo(k.id)?.let { RepoSettingsSheet(vm, it, set) }
+                    is SheetKind.Force -> repo(k.id)?.let { ForceSheet(vm, it, ui.statuses[it.id] ?: RepoStatus(), close) }
+                    is SheetKind.Branch -> repo(k.id)?.let { BranchSheet(vm, it, close) }
+                    is SheetKind.NewItem -> NewItemDialog(k.dir, { vm.createItem(it, k.dir) }, close)
+                }
+            }
+        }
     }
 }
 
 // ---------------- Clone / add ----------------
 
 @Composable
-fun CloneSheet(vm: AppViewModel, onDismiss: () -> Unit) {
+fun AddSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     val p = pal()
     val ctx = LocalContext.current
     var mode by remember { mutableIntStateOf(0) } // 0 clone, 1 existing folder
     var url by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf<String?>(null) }
-    var nested by remember { mutableStateOf(true) }
     var user by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
-    val storage = rememberStorageAccess()
     val pickFolder = rememberFolderPicker { path ->
         if (path != null) folder = path
-        else Toast.makeText(ctx, "Pick a folder on internal storage or an SD card", Toast.LENGTH_LONG).show()
+        else Toast.makeText(ctx, BAD_FOLDER, Toast.LENGTH_LONG).show()
     }
-
-    val nm = name.ifBlank { parseUrl(url).second }.trim().replace('/', '_').replace("..", "_")
-    val target = folder?.let { if (mode == 0 && nested) File(it, nm).path else it }
-    // listFiles() is null when the folder doesn't exist yet
-    val occupied = mode == 0 && url.isNotBlank() && target != null && !File(target).list().isNullOrEmpty()
 
     BottomSheet(onDismiss) {
         Txt("Add project", 20, FontWeight.Bold)
@@ -71,31 +80,29 @@ fun CloneSheet(vm: AppViewModel, onDismiss: () -> Unit) {
             Pill("Clone from URL", mode == 0) { mode = 0 }
             Pill("Existing folder", mode == 1) { mode = 1 }
         }
-        if (mode == 0) {
-            Field(url, { url = it }, "Repository URL")
-            Field(name, { name = it }, "Name (optional)")
-        }
-        ActionBtn(
-            if (folder == null) "Choose folder" else "Change folder", Icons.Default.FolderOpen,
-            modifier = Modifier.fillMaxWidth(),
-        ) { if (storage.granted) pickFolder() else storage.request() }
-        if (mode == 0) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("Nested", nested) { nested = true }
-                Pill("Direct", !nested) { nested = false }
+        Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (mode == 0) {
+                Field(url, { url = it }, "Repository URL")
+                Field(name, { name = it }, "Name (optional)")
+            } else {
+                ActionBtn(
+                    if (folder == null) "Choose folder" else "Change folder", Icons.Default.FolderOpen,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { pickFolder() }
+                folder?.let { Txt(it, 12, color = p.muted, mono = true) }
             }
         }
-        if (target != null) Txt(target, 12, color = p.muted, mono = true)
-        if (occupied) Txt("Folder is not empty", 12, color = p.danger)
         Field(user, { user = it }, "Username")
         Field(token, { token = it }, "Access token", password = true)
         ActionBtn(
             if (mode == 0) "Clone" else "Add", Icons.Default.CloudDownload, filled = true,
-            enabled = target != null && !occupied && (mode == 1 || url.isNotBlank()),
+            enabled = if (mode == 0) url.isNotBlank() else folder != null,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            val t = target ?: return@ActionBtn
-            if (mode == 0) vm.clone(url, nm, t, user, token) else vm.addExisting(t, user, token)
+            if (mode == 0) {
+                val nm = folderName(name.ifBlank { parseUrl(url).second })
+                vm.prepareClone(url, nm, user, token)
+            } else vm.addExisting(folder ?: return@ActionBtn, user, token)
             onDismiss()
         }
     }

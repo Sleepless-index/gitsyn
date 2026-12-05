@@ -3,6 +3,8 @@ package app.gitsync.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,9 +20,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.gitsync.data.*
+import app.gitsync.git.isImage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,7 +41,7 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
     val busy = e.id in ui.busy
     val commit = d.commit
 
-    Column(Modifier.fillMaxSize().background(p.bgApp).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(p.bgApp).pointerInput(Unit) {}.statusBarsPadding()) {
         // header
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(Icons.AutoMirrored.Filled.ArrowBack, p.accent) { vm.back() }
@@ -73,12 +77,25 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
             HorizontalDivider(color = p.border)
         }
 
-        Box(Modifier.weight(1f)) {
-            when {
-                commit != null -> CommitDetailView(vm, commit)
-                d.tab == 0 -> FilesTab(vm, e, st, d, busy, openSheet)
-                d.tab == 1 -> CommitsTab(vm, d)
-                else -> ChangesTab(vm, e, d, busy)
+        AnimatedContent(
+            targetState = d,
+            modifier = Modifier.weight(1f),
+            contentKey = { Triple(it.commit?.commit?.sha, it.tab, it.sub) },
+            transitionSpec = {
+                fun depth(s: DetailState) = (if (s.commit != null) 1000 else 0) + s.tab * 100 +
+                    s.sub.split('/').count { it.isNotEmpty() }
+                slideFade(depth(targetState) >= depth(initialState))
+            },
+            label = "detail",
+        ) { s ->
+            Box(Modifier.fillMaxSize()) {
+                val shown = s.commit
+                when {
+                    shown != null -> CommitDetailView(vm, shown)
+                    s.tab == 0 -> FilesTab(vm, e, st, s, busy, openSheet)
+                    s.tab == 1 -> CommitsTab(vm, s)
+                    else -> ChangesTab(vm, e, s, busy)
+                }
             }
         }
     }
@@ -95,8 +112,8 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
     val latest = d.commits.firstOrNull()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // project header
-        item {
+        // project header (root only; subfolders get the path bar instead)
+        if (d.sub.isEmpty()) item {
             GCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -116,8 +133,8 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
             }
         }
         // latest commit
-        if (latest != null) item {
-            GCard(Modifier.fillMaxWidth(), onClick = { pushOpen = !pushOpen }) {
+        if (latest != null && d.sub.isEmpty()) item {
+            GCard(Modifier.fillMaxWidth().animateContentSize(), onClick = { pushOpen = !pushOpen }) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Avatar(vm, latest, 24)
@@ -181,6 +198,8 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                 }
             }
         }
+        // path bar
+        if (d.sub.isNotEmpty()) item { Breadcrumbs(e.name, d.sub) { vm.goTo(it) } }
         // file table
         item {
             GCard(Modifier.fillMaxWidth()) {
@@ -193,8 +212,6 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                         Icon(Icons.Default.Folder, null, Modifier.size(18.dp), tint = p.accent)
                         Spacer(Modifier.width(10.dp))
                         Txt("..", 14, mono = true)
-                        Spacer(Modifier.weight(1f))
-                        Txt(d.sub, 11, color = p.muted, mono = true, maxLines = 1)
                     }
                     HorizontalDivider(color = p.border)
                 }
@@ -202,10 +219,10 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                 d.files.forEach { f ->
                     HorizontalDivider(color = p.border)
                     Row(
-                        Modifier.fillMaxWidth().clickable(enabled = f.isDir) { vm.navigate(f.name) }.padding(horizontal = 12.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().clickable { if (f.isDir) vm.navigate(f.name) else vm.openFile(f.name) }.padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(if (f.isDir) Icons.Default.Folder else Icons.Default.Description, null, Modifier.size(18.dp), tint = if (f.isDir) p.accent else p.muted)
+                        Icon(if (f.isDir) Icons.Default.Folder else if (isImage(f.name)) Icons.Default.Image else Icons.Default.Description, null, Modifier.size(18.dp), tint = if (f.isDir) p.accent else p.muted)
                         Spacer(Modifier.width(10.dp))
                         Txt(f.name, 14, maxLines = 1, modifier = Modifier.weight(1f))
                         d.fileTimes?.let { times -> Txt(times[f.name]?.let { ago(it) } ?: "uncommitted", 11, color = p.muted) }
@@ -222,6 +239,25 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                         Txt("README.md", 12, FontWeight.SemiBold, p.muted)
                     }
                     ReadmeView(md, e.path, d.sub)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Breadcrumbs(root: String, sub: String, onGo: (String) -> Unit) {
+    val p = pal()
+    val parts = sub.split('/')
+    val scroll = rememberScrollState()
+    LaunchedEffect(sub, scroll.maxValue) { scroll.animateScrollTo(scroll.maxValue) }
+    GCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.horizontalScroll(scroll).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            (listOf(root) + parts).forEachIndexed { i, label ->
+                val last = i == parts.size
+                if (i > 0) Txt("/", 13, color = p.muted)
+                Box(Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = !last) { onGo(parts.take(i).joinToString("/")) }.padding(horizontal = 8.dp, vertical = 10.dp)) {
+                    Txt(label, 13, if (last) FontWeight.Bold else FontWeight.Normal, if (last) p.text else p.accent, mono = true, maxLines = 1)
                 }
             }
         }
@@ -305,7 +341,7 @@ private fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boo
                 "added", "untracked" -> p.ok
                 else -> p.warn
             }
-            GCard(Modifier.fillMaxWidth(), onClick = { open = !open }) {
+            GCard(Modifier.fillMaxWidth().animateContentSize(), onClick = { open = !open }) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Txt(c.path, 12, mono = true, maxLines = 2, modifier = Modifier.weight(1f))
                     Txt(c.kind.uppercase(), 10, FontWeight.Bold, color)
@@ -351,7 +387,7 @@ private fun CommitDetailView(vm: AppViewModel, cd: CommitDetail) {
         }
         itemsIndexed(cd.files, key = { _, f -> f.path }) { i, f ->
             var open by remember(f.path) { mutableStateOf(i == 0) }
-            GCard(Modifier.fillMaxWidth()) {
+            GCard(Modifier.fillMaxWidth().animateContentSize()) {
                 Row(
                     Modifier.fillMaxWidth().clickable { open = !open }.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),

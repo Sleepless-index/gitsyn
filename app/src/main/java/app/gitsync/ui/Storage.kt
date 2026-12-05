@@ -20,6 +20,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 
+const val BAD_FOLDER = "Pick a folder on internal storage or an SD card"
+
+fun folderName(n: String) = n.trim().replace('/', '_').replace("..", "_").ifBlank { "repo" }
+
 class StorageAccess(val granted: Boolean, val request: () -> Unit)
 
 @Composable
