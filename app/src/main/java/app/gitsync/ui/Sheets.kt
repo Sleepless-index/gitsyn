@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -20,9 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.gitsync.data.RepoEntry
 import app.gitsync.data.RepoStatus
-import app.gitsync.git.GitOps
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import app.gitsync.git.GitActions
+import app.gitsync.git.Ssh
 
 sealed interface SheetKind {
     data object Clone : SheetKind
@@ -30,6 +31,9 @@ sealed interface SheetKind {
     data class Force(val id: String) : SheetKind
     data class Branch(val id: String) : SheetKind
     data class NewItem(val dir: Boolean) : SheetKind
+    data class Stash(val id: String) : SheetKind
+    data class Tags(val id: String) : SheetKind
+    data class Commit(val id: String, val sha: String) : SheetKind
 }
 
 @Composable
@@ -46,10 +50,13 @@ fun SheetHost(vm: AppViewModel, ui: UiState, kind: SheetKind?, set: (SheetKind?)
             Box(Modifier.fillMaxSize()) {
                 when (k) {
                     null -> {}
-                    SheetKind.Clone -> AddSheet(vm, close)
+                    SheetKind.Clone -> AddSheet(vm, ui, close)
                     is SheetKind.Settings -> repo(k.id)?.let { RepoSettingsSheet(vm, it, set) }
                     is SheetKind.Force -> repo(k.id)?.let { ForceSheet(vm, it, ui.statuses[it.id] ?: RepoStatus(), close) }
                     is SheetKind.Branch -> repo(k.id)?.let { BranchSheet(vm, it, close) }
+                    is SheetKind.Stash -> repo(k.id)?.let { StashSheet(vm, it, close) }
+                    is SheetKind.Tags -> repo(k.id)?.let { TagsSheet(vm, it, close) }
+                    is SheetKind.Commit -> repo(k.id)?.let { CommitSheet(vm, it, k.sha, close) }
                     is SheetKind.NewItem -> NewItemDialog(k.dir, { vm.createItem(it, k.dir) }, close)
                 }
             }
@@ -60,10 +67,10 @@ fun SheetHost(vm: AppViewModel, ui: UiState, kind: SheetKind?, set: (SheetKind?)
 // ---------------- Clone / add ----------------
 
 @Composable
-fun AddSheet(vm: AppViewModel, onDismiss: () -> Unit) {
+fun AddSheet(vm: AppViewModel, ui: UiState, onDismiss: () -> Unit) {
     val p = pal()
     val ctx = LocalContext.current
-    var mode by remember { mutableIntStateOf(0) } // 0 clone, 1 existing folder
+    var mode by remember { mutableIntStateOf(0) } // 0 clone, 1 existing folder, 2 new repository
     var url by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf<String?>(null) }
@@ -73,36 +80,43 @@ fun AddSheet(vm: AppViewModel, onDismiss: () -> Unit) {
         if (path != null) folder = path
         else Toast.makeText(ctx, BAD_FOLDER, Toast.LENGTH_LONG).show()
     }
+    val ssh = Ssh.isSshUrl(url)
 
     BottomSheet(onDismiss) {
         Txt("Add project", 20, FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Clone from URL", mode == 0) { mode = 0 }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("Clone", mode == 0) { mode = 0 }
             Pill("Existing folder", mode == 1) { mode = 1 }
+            Pill("New repo", mode == 2) { mode = 2 }
         }
         Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (mode == 0) {
-                Field(url, { url = it }, "Repository URL")
-                Field(name, { name = it }, "Name (optional)")
-            } else {
+            if (mode != 1) Field(url, { url = it }, if (mode == 0) "Repository URL (HTTPS or SSH)" else "Remote URL (optional)")
+            if (mode == 0) Field(name, { name = it }, "Name (optional)")
+            else {
                 ActionBtn(
                     if (folder == null) "Choose folder" else "Change folder", Icons.Default.FolderOpen,
                     modifier = Modifier.fillMaxWidth(),
                 ) { pickFolder() }
                 folder?.let { Txt(it, 12, color = p.muted, mono = true) }
             }
+            if (ssh) {
+                if (ui.sshPublicKey.isBlank()) Txt("Add an SSH key in Settings first", 12, color = p.warn)
+            } else {
+                Field(user, { user = it }, "Username")
+                Field(token, { token = it }, "Access token", password = true)
+                Txt("Needed for private repos and pushing", 11, color = p.muted)
+            }
         }
-        Field(user, { user = it }, "Username")
-        Field(token, { token = it }, "Access token", password = true)
         ActionBtn(
-            if (mode == 0) "Clone" else "Add", Icons.Default.CloudDownload, filled = true,
-            enabled = if (mode == 0) url.isNotBlank() else folder != null,
+            if (mode == 0) "Clone" else if (mode == 1) "Add" else "Create", Icons.Default.CloudDownload, filled = true,
+            enabled = (if (mode == 0) url.isNotBlank() else folder != null) && !(ssh && mode == 0 && ui.sshPublicKey.isBlank()),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            if (mode == 0) {
-                val nm = folderName(name.ifBlank { parseUrl(url).second })
-                vm.prepareClone(url, nm, user, token)
-            } else vm.addExisting(folder ?: return@ActionBtn, user, token)
+            when (mode) {
+                0 -> vm.prepareClone(url, folderName(name.ifBlank { parseUrl(url).second }), user, token)
+                1 -> vm.addExisting(folder ?: return@ActionBtn, user, token)
+                else -> vm.addNew(folder ?: return@ActionBtn, url, user, token)
+            }
             onDismiss()
         }
     }
@@ -117,20 +131,30 @@ fun RepoSettingsSheet(vm: AppViewModel, e: RepoEntry, set: (SheetKind?) -> Unit)
     var token by remember(e.id) { mutableStateOf("") }
     var auto by remember(e.id) { mutableStateOf(e.autoSync) }
     var confirmRemove by remember { mutableStateOf(false) }
+    var remote by remember(e.id) { mutableStateOf(e.remoteUrl) }
 
     BottomSheet({ set(null) }) {
         Txt("${e.owner.ifBlank { "local" }}/${e.name}", 18, FontWeight.Bold)
         Txt(e.path, 11, color = p.muted, mono = true)
-        Field(user, { user = it }, "Username")
-        Field(token, { token = it }, "Access token (leave empty to keep)", password = true)
-        SwitchRow("Auto sync", auto) { auto = it }
+        Field(remote, { remote = it }, "Remote URL", mono = true)
+        if (!Ssh.isSshUrl(remote)) {
+            Field(user, { user = it }, "Username")
+            Field(token, { token = it }, "Access token (leave empty to keep)", password = true)
+        }
+        SwitchRow("Auto sync", auto, sub = "Needs Auto sync turned on in Settings") { auto = it }
         ActionBtn("Save", Icons.Default.Check, filled = true, modifier = Modifier.fillMaxWidth()) {
-            vm.saveRepoSettings(e.id, user.trim(), token.ifBlank { null }, auto)
+            vm.saveRepoSettings(e.id, user.trim(), token.ifBlank { null }, auto, remote)
             set(null)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionBtn("Fetch", Icons.Default.Sync, modifier = Modifier.weight(1f)) { vm.fetch(e.id); set(null) }
             ActionBtn("Force push…", Icons.Default.Warning, color = p.danger, modifier = Modifier.weight(1f)) { set(SheetKind.Force(e.id)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionBtn("Pull (rebase)", Icons.Default.CloudDownload, modifier = Modifier.weight(1f)) {
+                vm.op(e.id, "Pull") { r, t, who -> GitActions.pullRebase(r, t, who) }; set(null)
+            }
+            ActionBtn("Tags", Icons.Default.Sell, modifier = Modifier.weight(1f)) { set(SheetKind.Tags(e.id)) }
         }
         ActionBtn("Remove project", Icons.Default.Delete, color = p.danger, modifier = Modifier.fillMaxWidth()) { confirmRemove = true }
     }
@@ -175,33 +199,6 @@ private fun buildAnnotatedStringBold(branch: String, behind: Int) =
         if (behind > 0) append(" and discards the $behind commit${if (behind == 1) "" else "s"} you don't have")
         append(". Those commits may be unrecoverable.")
     }
-
-// ---------------- Branches ----------------
-
-@Composable
-fun BranchSheet(vm: AppViewModel, e: RepoEntry, onDismiss: () -> Unit) {
-    val p = pal()
-    val list by produceState<List<Pair<String, Boolean>>?>(null, e.id) {
-        value = withContext(Dispatchers.IO) { runCatching { GitOps.branches(e) }.getOrDefault(emptyList()) }
-    }
-    BottomSheet(onDismiss) {
-        Txt("Switch branch", 20, FontWeight.Bold)
-        val l = list
-        if (l == null) Txt("Loading…", 13, color = p.muted)
-        else if (l.isEmpty()) Txt("No branches found.", 13, color = p.muted)
-        else l.forEach { (name, local) ->
-            Row(
-                Modifier.fillMaxWidth().clickable { if (name != e.branch) vm.checkout(e.id, name); onDismiss() }.padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(Icons.Default.CallSplit, null, Modifier.size(16.dp), tint = p.muted)
-                Txt(name, 14, mono = true, modifier = Modifier.weight(1f))
-                if (!local) Txt("remote", 11, color = p.muted)
-                if (name == e.branch) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = p.accent)
-            }
-        }
-    }
-}
 
 // ---------------- New file / dir ----------------
 

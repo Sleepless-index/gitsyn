@@ -25,7 +25,7 @@ fun isImage(name: String) = name.substringAfterLast('.', "").lowercase() in IMAG
 /** Blocking. Call from Dispatchers.IO only. */
 object RepoFiles {
     private const val MAX_VIEW = 1_000_000L
-    private const val MAX_EDIT = 200_000L
+    private const val MAX_EDIT = 600_000L
 
     /** Resolves [rel] inside the repo, refusing symlinks or paths that lead outside it. */
     private fun resolve(root: String, rel: String): File {

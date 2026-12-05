@@ -100,11 +100,18 @@ fun GitsyncApp(vm: AppViewModel) {
 
                     SheetHost(vm, ui, sheet) { sheet = it }
 
-                    ui.cloning?.takeIf { !it.hidden }?.let { CloneDialog(vm, it, ui.prefs.repoBase) }
+                    CloneHost(vm, ui.prefs.repoBase)
                 }
             }
         }
     }
+}
+
+/** Reads the clone state itself so progress updates don't recompose the whole app. */
+@Composable
+private fun CloneHost(vm: AppViewModel, base: String) {
+    val clone by vm.clone.collectAsStateWithLifecycle()
+    clone?.takeIf { !it.hidden }?.let { CloneDialog(vm, it, base) }
 }
 
 @Composable
@@ -182,7 +189,7 @@ fun ReposScreen(vm: AppViewModel, ui: UiState, onAdd: () -> Unit) {
     ) {
         item {
             ScreenHeader("Projects") {
-                if (ui.cloning?.let { it.running && it.hidden } == true) {
+                if (ui.cloneHidden) {
                     Box(Modifier.size(44.dp).clip(CircleShape).clickable { vm.showClone() }, Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent)
                     }
@@ -266,13 +273,14 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Txt("Background sync", 15, FontWeight.SemiBold)
-                SwitchRow("Auto sync", pr.autoSync) { vm.setPrefs(pr.copy(autoSync = it)) }
+                SwitchRow("Auto sync", pr.autoSync, sub = "Commits, pulls and pushes in the background") { vm.setPrefs(pr.copy(autoSync = it)) }
                 Txt("Interval", 12, color = p.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(15, 30, 60, 180).forEach { m ->
                         Pill(if (m < 60) "${m}m" else "${m / 60}h", pr.intervalMin == m) { vm.setPrefs(pr.copy(intervalMin = m)) }
                     }
                 }
+                Txt("Android may delay background runs", 11, color = p.muted)
                 SwitchRow("Wi-Fi only", pr.wifiOnly) { vm.setPrefs(pr.copy(wifiOnly = it)) }
             }
         }
@@ -282,8 +290,11 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
                 Txt("Commit author", 15, FontWeight.SemiBold)
                 Field(pr.authorName, { vm.setPrefs(pr.copy(authorName = it)) }, "Name")
                 Field(pr.authorEmail, { vm.setPrefs(pr.copy(authorEmail = it)) }, "Email")
+                if (pr.authorName.isBlank() || pr.authorEmail.isBlank()) Txt("Until set, commits are signed as Gitsync", 11, color = p.warn)
             }
         }
+
+        SshCard(vm, ui)
 
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -312,7 +323,7 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Txt("About", 15, FontWeight.SemiBold)
-                Txt("Gitsync 0.3.0", 12, color = p.muted)
+                Txt("Gitsync 0.4.0", 12, color = p.muted)
             }
         }
         Spacer(Modifier.height(8.dp))

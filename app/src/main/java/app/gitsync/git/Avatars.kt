@@ -45,7 +45,12 @@ object Avatars {
     }
 
     private fun fromHost(remoteUrl: String, token: String, sha: String, mail: String): String? {
-        val uri = URI(remoteUrl.trim())
+        var url = remoteUrl.trim()
+        // SSH remotes point at the same host; look it up over https without the token
+        val ssh = Ssh.isSshUrl(url)
+        if (ssh) url = "https://" + url.removePrefix("ssh://").substringAfter('@').replaceFirst(Regex(":(\\d+/)?"), "/")
+        val token = if (ssh) "" else token
+        val uri = URI(url)
         if (uri.scheme != "https") return null
         val host = uri.host?.lowercase() ?: return null
         val authority = if (uri.port > 0) "$host:${uri.port}" else host

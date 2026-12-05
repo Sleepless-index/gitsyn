@@ -1,20 +1,20 @@
 package app.gitsync.ui
 
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,28 +24,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.gitsync.git.FileDoc
 import app.gitsync.git.FileKind
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-
-/** Highlighting every keystroke gets sluggish beyond this. */
-private const val HIGHLIGHT_EDIT_LIMIT = 40_000
+import kotlinx.coroutines.withContext
 
 @Composable
 fun FileScreen(vm: AppViewModel, repoId: String?, doc: FileDoc, startEditing: Boolean) {
@@ -58,29 +50,31 @@ fun FileScreen(vm: AppViewModel, repoId: String?, doc: FileDoc, startEditing: Bo
 
     var editing by remember(doc.path) { mutableStateOf(startEditing && doc.editable) }
     var source by remember(doc.path) { mutableStateOf(false) }
-    var value by remember(doc.path, doc.stamp) { mutableStateOf(TextFieldValue(doc.text)) }
+    var dirty by remember(doc.path, doc.stamp) { mutableStateOf(false) }
+    val editor = remember(doc.path, doc.stamp) { EditorHandle() }
+    var immersive by remember(doc.path) { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var confirmOverwrite by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val dirty = editing && value.text != doc.text
-
     fun leaveEditor() {
-        value = TextFieldValue(doc.text); editing = false
+        dirty = false; editing = false
     }
 
     fun save(overwrite: Boolean) {
         if (saving) return
         saving = true
         scope.launch {
-            if (vm.saveFile(doc, value.text, overwrite)) editing = false else confirmOverwrite = true
+            val text = editor.read() ?: return@launch
+            if (vm.saveFile(doc, text, overwrite)) leaveEditor() else confirmOverwrite = true
             saving = false
         }
     }
 
     fun back() {
         when {
-            dirty -> confirmDiscard = true
+            immersive -> immersive = false
+            editing && dirty -> confirmDiscard = true
             editing -> leaveEditor()
             else -> vm.closeFile()
         }
@@ -89,6 +83,8 @@ fun FileScreen(vm: AppViewModel, repoId: String?, doc: FileDoc, startEditing: Bo
 
     // the empty pointerInput stops taps falling through to the screen underneath
     Column(Modifier.fillMaxSize().background(p.bgApp).pointerInput(Unit) {}.statusBarsPadding()) {
+        AnimatedVisibility(!immersive) {
+        Column {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(Icons.AutoMirrored.Filled.ArrowBack, p.accent) { back() }
             Column(Modifier.weight(1f)) {
@@ -106,6 +102,8 @@ fun FileScreen(vm: AppViewModel, repoId: String?, doc: FileDoc, startEditing: Bo
             }
         }
         HorizontalDivider(color = p.border)
+        }
+        }
 
         val view = when {
             editing -> "edit"
@@ -115,11 +113,11 @@ fun FileScreen(vm: AppViewModel, repoId: String?, doc: FileDoc, startEditing: Bo
         }
         Crossfade(view, Modifier.weight(1f).fillMaxWidth(), label = "file") { v ->
             when (v) {
-                "edit" -> Editor(doc.path, value) { value = it }
+                "edit" -> CodeEditor(doc.path, doc.text, editor) { dirty = true }
                 "markdown" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
                     ReadmeView(doc.text, repoPath, doc.path.substringBeforeLast('/', ""))
                 }
-                "image" -> ImageView(repoPath, doc)
+                "image" -> if (name.endsWith(".svg", ignoreCase = true)) SvgView(repoPath, doc) else ImageViewer(repoPath, doc) { immersive = !immersive }
                 "source" -> SourceView(doc)
                 else -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                     Txt(if (doc.kind == FileKind.TOO_LARGE) "File too large to show" else "Binary file", 14, color = p.muted)
@@ -152,18 +150,26 @@ fun FileScreen(vm: AppViewModel, repoId: String?, doc: FileDoc, startEditing: Bo
 @Composable
 private fun SourceView(doc: FileDoc) {
     val p = pal()
-    val lines = remember(doc.text, p.dark) {
-        // very long (minified) lines are split so text layout stays responsive
-        val numbered = doc.text.removeSuffix("\n").split('\n').flatMapIndexed { i, l ->
-            if (l.length <= 2000) listOf((i + 1).toString() to l)
-            else l.chunked(2000).mapIndexed { j, part -> (if (j == 0) (i + 1).toString() else "") to part }
+    // split and highlight off the main thread; big files would otherwise stall the transition
+    val lines by produceState<List<Pair<String, AnnotatedString>>?>(null, doc.text, p.dark) {
+        value = withContext(Dispatchers.Default) {
+            // very long (minified) lines are split so text layout stays responsive
+            val numbered = doc.text.removeSuffix("\n").split('\n').flatMapIndexed { i, l ->
+                if (l.length <= 2000) listOf((i + 1).toString() to l)
+                else l.chunked(2000).mapIndexed { j, part -> (if (j == 0) (i + 1).toString() else "") to part }
+            }
+            numbered.map { it.first }.zip(highlightLines(numbered.map { it.second }, langOf(doc.path), SyntaxColors(p.dark)))
         }
-        numbered.map { it.first }.zip(highlightLines(numbered.map { it.second }, langOf(doc.path), SyntaxColors(p.dark)))
     }
-    val gutter = (lines.size.toString().length * 8 + 8).dp
+    val shown = lines
+    if (shown == null) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = p.accent) }
+        return
+    }
+    val gutter = (shown.size.toString().length * 8 + 8).dp
     SelectionContainer {
         LazyColumn(Modifier.fillMaxSize().background(p.bgSurface), contentPadding = PaddingValues(vertical = 8.dp)) {
-            itemsIndexed(lines) { _, (number, text) ->
+            itemsIndexed(shown) { _, (number, text) ->
                 Row(Modifier.fillMaxWidth().padding(end = 8.dp)) {
                     Text(number, Modifier.width(gutter).padding(end = 8.dp), color = p.muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.End, lineHeight = 18.sp)
                     Text(text, Modifier.weight(1f), color = p.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace, lineHeight = 18.sp)
@@ -173,36 +179,17 @@ private fun SourceView(doc: FileDoc) {
     }
 }
 
+/** Vector images go through WebView, which also gives pinch zoom. */
 @Composable
-private fun Editor(path: String, value: TextFieldValue, onChange: (TextFieldValue) -> Unit) {
-    val p = pal()
-    val highlight = remember(path, p.dark) {
-        val lang = langOf(path)
-        val colors = SyntaxColors(p.dark)
-        VisualTransformation { s ->
-            TransformedText(if (s.length > HIGHLIGHT_EDIT_LIMIT) s else highlightText(s.text, lang, colors), OffsetMapping.Identity)
-        }
-    }
-    BasicTextField(
-        value = value,
-        onValueChange = onChange,
-        modifier = Modifier.fillMaxSize().background(p.bgSurface).navigationBarsPadding().imePadding().padding(12.dp),
-        textStyle = TextStyle(color = p.text, fontSize = 13.sp, fontFamily = FontFamily.Monospace, lineHeight = 19.sp),
-        cursorBrush = SolidColor(p.accent),
-        visualTransformation = highlight,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
-    )
-}
-
-/** WebView handles every format here (including GIF and SVG) and gives pinch zoom. */
-@Composable
-private fun ImageView(repoPath: String, doc: FileDoc) {
+private fun SvgView(repoPath: String, doc: FileDoc) {
     val p = pal()
     key(doc.path, doc.stamp, p.dark) {
         AndroidView(
             modifier = Modifier.fillMaxSize().navigationBarsPadding(),
             factory = { ctx ->
                 WebView(ctx).apply {
+                    // without this the page height follows the content and nothing can be centred
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     setBackgroundColor(p.bgApp.toArgb())
                     settings.javaScriptEnabled = false
                     settings.allowFileAccess = false

@@ -1,0 +1,128 @@
+package app.gitsync
+
+import app.gitsync.data.RepoEntry
+import app.gitsync.git.Console
+import app.gitsync.git.GitActions
+import app.gitsync.git.GitOps
+import app.gitsync.git.Ssh
+import app.gitsync.git.SshIdentity
+import app.gitsync.git.ident
+import org.eclipse.jgit.api.Git
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class GitTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val who = ident("Tester", "t@example.com")
+
+    private fun repo(name: String): RepoEntry {
+        val dir = tmp.newFolder(name)
+        GitActions.init(dir, "")
+        val e = RepoEntry(name, name, "", dir.path, "", "main", "")
+        File(dir, "a.txt").writeText("one\ntwo\nthree\n")
+        GitActions.commit(e, listOf("a.txt"), "first", false, who)
+        return e
+    }
+
+    private fun git(e: RepoEntry, line: String) = Console.run(e, "", who, line)
+    private fun file(e: RepoEntry, name: String) = File(e.path, name)
+
+    @Test fun partialCommitDiscardAndStash() {
+        val e = repo("r")
+        file(e, "a.txt").writeText("changed\n")
+        file(e, "b.txt").writeText("new\n")
+        GitActions.commit(e, listOf("b.txt"), "only b", false, who)
+        assertEquals(listOf("a.txt"), GitOps.changes(e).map { it.path })
+        GitActions.stash(e, "wip", who)
+        assertTrue(GitOps.changes(e).isEmpty())
+        GitActions.stashApply(e, 0, true)
+        assertEquals("changed\n", file(e, "a.txt").readText())
+        file(e, "c.txt").writeText("x")
+        GitActions.discard(e, listOf("a.txt", "c.txt"))
+        assertTrue(GitOps.changes(e).isEmpty())
+    }
+
+    @Test fun branchesConflictsAndHistory() {
+        val e = repo("r")
+        git(e, "checkout -b feature")
+        file(e, "a.txt").writeText("feature\n")
+        git(e, "commit -am \"on feature\"")
+        git(e, "switch main")
+        file(e, "a.txt").writeText("main\n")
+        git(e, "commit -am 'on main'")
+        assertTrue(git(e, "merge feature").startsWith("Merge conflicts"))
+        assertTrue(GitActions.opState(e).merging)
+        GitActions.takeSide(e, "a.txt", false)
+        GitActions.commit(e, emptyList(), "", false, who)
+        assertEquals("feature\n", file(e, "a.txt").readText())
+        assertTrue(!GitActions.opState(e).active)
+        git(e, "tag v1")
+        assertEquals("v1", git(e, "tag"))
+        git(e, "reset --hard HEAD~1")
+        assertEquals("main\n", file(e, "a.txt").readText())
+        git(e, "cherry-pick feature")
+        assertTrue(GitOps.changes(e).any { it.kind == "conflict" })
+        GitActions.abort(e)
+        assertTrue(GitOps.changes(e).isEmpty())
+        git(e, "revert HEAD")
+        assertEquals("one\ntwo\nthree\n", file(e, "a.txt").readText())
+    }
+
+    @Test fun formatPatchThenAm() {
+        val src = repo("src")
+        val dst = RepoEntry("dst", "dst", "", tmp.newFolder("dst").path, "", "main", "")
+        Git.cloneRepository().setURI(File(src.path).toURI().toString()).setDirectory(File(dst.path)).call().close()
+        file(src, "a.txt").writeText("one\nTWO ✓\nthree\n")
+        file(src, "dir").mkdirs()
+        file(src, "dir/new.txt").writeText("hello\n")
+        GitActions.commit(src, listOf("a.txt", "dir/new.txt"), "Add things\n\nWith a body", false, ident("Ann Author", "ann@example.com"))
+        val patch = GitActions.formatPatch(src, "HEAD")
+        GitActions.am(dst, patch, who)
+        assertEquals("one\nTWO ✓\nthree\n", file(dst, "a.txt").readText())
+        assertEquals("hello\n", file(dst, "dir/new.txt").readText())
+        val top = GitOps.log(dst, 1).first()
+        assertEquals("Add things", top.message)
+        assertEquals("Ann Author", top.author)
+        assertTrue(GitOps.changes(dst).isEmpty())
+        // a patch that no longer applies leaves the tree alone
+        assertTrue(runCatching { GitActions.apply(dst, patch) }.isFailure)
+        assertTrue(GitOps.changes(dst).isEmpty())
+    }
+
+    @Test fun sshUrlsAndKeys() {
+        assertTrue(Ssh.isSshUrl("git@github.com:a/b.git"))
+        assertTrue(Ssh.isSshUrl("ssh://git@host:2222/a/b.git"))
+        assertTrue(!Ssh.isSshUrl("https://github.com/a/b.git"))
+        val (private, public) = Ssh.generate("test")
+        assertTrue(public.startsWith("ssh-rsa "))
+        assertEquals(public, Ssh.publicKey(private, "", "test"))
+    }
+
+    /** Runs in CI against a local sshd: RSA key made by the app, and an imported Ed25519 key. */
+    @Test fun cloneAndPushOverSsh() {
+        val dir = System.getenv("SSH_TEST_DIR")
+        assumeTrue(dir != null)
+        Ssh.knownHosts = tmp.newFile("known_hosts")
+        val user = System.getProperty("user.name")
+        val (private, public) = Ssh.generate("test")
+        File(dir, "authorized_keys").appendText(public + "\n")
+        val keys = listOf(SshIdentity(private, ""), SshIdentity(File(dir, "user_ed25519").readText(), "secret"))
+        keys.forEachIndexed { i, key ->
+            val origin = tmp.newFolder("origin$i.git")
+            Git.init().setBare(true).setDirectory(origin).call().close()
+            val seed = repo("seed$i")
+            val url = "ssh://$user@127.0.0.1:2222${origin.path}"
+            Ssh.identity = { key }
+            GitActions.setRemote(seed, url)
+            GitOps.push(seed, "", false)
+            val copy = tmp.newFolder("copy$i")
+            GitOps.clone(url, copy, "", "", org.eclipse.jgit.lib.NullProgressMonitor.INSTANCE)
+            assertTrue(File(copy, "a.txt").isFile)
+        }
+    }
+}

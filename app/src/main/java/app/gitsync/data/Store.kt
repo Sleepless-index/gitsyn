@@ -4,13 +4,21 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import app.gitsync.git.Ssh
+import app.gitsync.git.SshIdentity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 private val LOCK = Any()
 
 /** Repos, prefs and the activity log live in plain prefs; tokens live in encrypted prefs. */
 class Store(ctx: Context) {
+    init {
+        Ssh.knownHosts = File(ctx.filesDir, "known_hosts")
+        Ssh.identity = { sshKey() }
+    }
+
     private val sp = ctx.getSharedPreferences("gitsync", Context.MODE_PRIVATE)
     private val secure: SharedPreferences by lazy {
         val key = MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
@@ -55,6 +63,13 @@ class Store(ctx: Context) {
     fun token(id: String): String = secure.getString("t_$id", "") ?: ""
     fun setToken(id: String, token: String) = secure.edit().putString("t_$id", token).apply()
     fun dropToken(id: String) = secure.edit().remove("t_$id").apply()
+
+    // ---- SSH key (encrypted) ----
+    fun sshKey(): SshIdentity? = secure.getString("ssh_private", null)?.let { SshIdentity(it, secure.getString("ssh_pass", "") ?: "") }
+    fun sshPublicKey(): String = secure.getString("ssh_public", "") ?: ""
+    fun setSshKey(private: String, public: String, passphrase: String) =
+        secure.edit().putString("ssh_private", private).putString("ssh_public", public).putString("ssh_pass", passphrase).apply()
+    fun dropSshKey() = secure.edit().remove("ssh_private").remove("ssh_public").remove("ssh_pass").apply()
 
     // ---- prefs ----
     fun prefs(): Prefs = Prefs(

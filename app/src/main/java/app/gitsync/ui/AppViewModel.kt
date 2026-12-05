@@ -3,26 +3,37 @@ package app.gitsync.ui
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Process
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.gitsync.data.*
 import app.gitsync.git.Avatars
+import app.gitsync.git.Console
 import app.gitsync.git.FileDoc
+import app.gitsync.git.GitActions
 import app.gitsync.git.GitOps
 import app.gitsync.git.RepoFiles
+import app.gitsync.git.RepoOpState
+import app.gitsync.git.Ssh
+import app.gitsync.git.ident
 import app.gitsync.work.Scheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.ProgressMonitor
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 data class UiState(
     val repos: List<RepoEntry> = emptyList(),
@@ -30,13 +41,15 @@ data class UiState(
     val busy: Set<String> = emptySet(),
     val prefs: Prefs = Prefs(),
     val log: List<LogEntry> = emptyList(),
-    val cloning: CloneUi? = null,
+    val cloneHidden: Boolean = false, // a clone is running behind a closed popup
+    val sshPublicKey: String = "",
+    val sshBusy: Boolean = false,
     val toast: String? = null,
 )
 
 data class DetailState(
     val repoId: String? = null,
-    val tab: Int = 0, // 0 files, 1 commits, 2 changes
+    val tab: Int = 0, // 0 files, 1 commits, 2 changes, 3 console
     val sub: String = "",
     val files: List<FileItem> = emptyList(),
     val fileTimes: Map<String, Long>? = null,
@@ -46,9 +59,13 @@ data class DetailState(
     val changes: List<ChangeItem> = emptyList(),
     val commit: CommitDetail? = null,
     val file: FileDoc? = null,
+    val opState: RepoOpState = RepoOpState(),
+    val console: List<ConsoleEntry> = emptyList(),
     val editFile: Boolean = false, // open straight in the editor
     val loading: Boolean = false,
 )
+
+data class ConsoleEntry(val command: String, val output: String, val ok: Boolean)
 
 fun parseUrl(url: String): Pair<String, String> {
     val parts = url.trim().removeSuffix("/").removeSuffix(".git").split('/', ':').filter { it.isNotBlank() }
@@ -59,10 +76,19 @@ fun parseUrl(url: String): Pair<String, String> {
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var cancelRequested = false
+    // slightly below normal priority so indexing a big pack doesn't starve the UI
+    private val cloneThread = Executors.newSingleThreadExecutor { r ->
+        Thread({ Process.setThreadPriority(6); r.run() }, "clone")
+    }.asCoroutineDispatcher()
+    private var refreshJob: Job? = null
+    private val _clone = MutableStateFlow<CloneUi?>(null)
+    /** Kept apart from [ui] so progress ticks only redraw the popup. */
+    val clone: StateFlow<CloneUi?> = _clone.asStateFlow()
     private val store = Store(app)
     private val authFailed: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private val _ui = MutableStateFlow(UiState(repos = store.repos(), prefs = store.prefs(), log = store.log()))
+
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private val _d = MutableStateFlow(DetailState())
@@ -71,6 +97,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         Scheduler.apply(app, store.prefs())
         refreshAll()
+        viewModelScope.launch(Dispatchers.IO) {
+            val key = runCatching { store.sshPublicKey() }.getOrDefault("")
+            _ui.update { it.copy(sshPublicKey = key) }
+        }
+    }
+
+    override fun onCleared() {
+        cloneThread.close()
     }
 
     // ---------- small helpers ----------
@@ -105,7 +139,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- list-level actions ----------
 
     fun refreshAll() {
-        viewModelScope.launch(Dispatchers.IO) { store.repos().forEach { refreshStatus(it) } }
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch(Dispatchers.IO) { store.repos().forEach { ensureActive(); refreshStatus(it) } }
     }
 
     fun fetchAll() {
@@ -136,6 +171,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val msg = block(e, store.token(id))
+                syncBranch(id)
                 authFailed.remove(id)
                 log(e.name, action, true, msg)
                 toast("${e.name}: $msg")
@@ -151,6 +187,76 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (_d.value.repoId == id) reloadDetailBlocking()
             }
         }
+    }
+
+    private fun syncBranch(id: String) {
+        val e = repo(id) ?: return
+        val b = runCatching { GitActions.currentBranch(e) }.getOrNull() ?: return
+        if (b != e.branch) store.updateRepo(id) { it.copy(branch = b) }
+    }
+
+    private fun author() = _ui.value.prefs.let { ident(it.authorName, it.authorEmail) }
+
+    /** Runs any git action against a repo with the stored token and configured author. */
+    fun op(id: String, action: String, block: (RepoEntry, String, PersonIdent) -> String) =
+        runOp(id, action) { e, t -> block(e, t, author()) }
+
+    fun commitFiles(id: String, paths: List<String>, message: String, amend: Boolean, thenPush: Boolean) =
+        op(id, "Commit") { e, t, who ->
+            if (!GitActions.commit(e, paths, message, amend, who)) "Nothing to commit"
+            else if (thenPush) { GitOps.push(e, t, false); "Committed and pushed" }
+            else if (amend) "Amended" else "Committed"
+        }
+
+    fun runConsole(line: String) {
+        val id = _d.value.repoId ?: return
+        val e = repo(id) ?: return
+        if (line.trim() == "clear") { _d.update { it.copy(console = emptyList()) }; return }
+        if (id in _ui.value.busy) return
+        _ui.update { it.copy(busy = it.busy + id) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val entry = try {
+                val out = Console.run(e, store.token(id), author(), line)
+                syncBranch(id)
+                ConsoleEntry(line, out.take(60_000), true)
+            } catch (t: Throwable) {
+                ConsoleEntry(line, t.message ?: t.javaClass.simpleName, false)
+            }
+            _d.update { if (it.repoId == id) it.copy(console = (it.console + entry).takeLast(60)) else it }
+            reloadRepos()
+            refreshStatus(repo(id) ?: e)
+            _ui.update { it.copy(busy = it.busy - id) }
+            if (_d.value.repoId == id) reloadDetailBlocking()
+        }
+    }
+
+    // ---------- SSH key ----------
+
+    private fun sshTask(block: () -> Unit) {
+        if (_ui.value.sshBusy) return
+        _ui.update { it.copy(sshBusy = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching(block).onFailure { toast("SSH key: ${it.message}") }
+            val key = store.sshPublicKey()
+            _ui.update { it.copy(sshPublicKey = key, sshBusy = false) }
+        }
+    }
+
+    fun generateSshKey() = sshTask {
+        val (private, public) = Ssh.generate("gitsync")
+        store.setSshKey(private, public, "")
+    }
+
+    fun importSshKey(key: String, passphrase: String) = sshTask {
+        val public = Ssh.publicKey(key, passphrase, "gitsync")
+        store.setSshKey(Ssh.normalise(key), public, passphrase)
+        toast("Key imported")
+    }
+
+    fun deleteSshKey() = sshTask { store.dropSshKey() }
+
+    fun forgetHosts() {
+        Ssh.forgetHosts(); toast("Saved hosts cleared")
     }
 
     fun pull(id: String) = runOp(id, "Pull") { e, t -> GitOps.pull(e, t) }
@@ -187,7 +293,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
         private fun emit(force: Boolean, f: (CloneProgress) -> CloneProgress) {
             val now = System.currentTimeMillis()
-            if (!force && now - lastEmit < 100) return
+            if (!force && now - lastEmit < 200) return
             lastEmit = now
             updateClone { c -> c.copy(progress = c.progress?.let(f)) }
         }
@@ -215,17 +321,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         override fun isCancelled() = cancelRequested
     }
 
-    private fun updateClone(f: (CloneUi) -> CloneUi) = _ui.update { s -> s.copy(cloning = s.cloning?.let(f)) }
+    private fun updateClone(f: (CloneUi) -> CloneUi) {
+        _clone.update { c -> c?.let(f) }
+        val hidden = _clone.value?.let { it.running && it.hidden } == true
+        _ui.update { if (it.cloneHidden == hidden) it else it.copy(cloneHidden = hidden) }
+    }
+
+    private fun setClone(c: CloneUi?) {
+        _clone.value = c
+        updateClone { it }
+        if (c == null) _ui.update { it.copy(cloneHidden = false) }
+    }
 
     /** Opens the clone popup, or brings back the one already running. */
     fun prepareClone(url: String, name: String, user: String, token: String) {
-        if (_ui.value.cloning?.running == true) { toast("A clone is already running"); showClone(); return }
-        _ui.update { it.copy(cloning = CloneUi(url.trim(), name, user, token)) }
+        if (_clone.value?.running == true) { toast("A clone is already running"); showClone(); return }
+        setClone(CloneUi(url.trim(), name, user, token))
     }
 
     fun showClone() = updateClone { it.copy(hidden = false) }
     fun hideClone() = updateClone { it.copy(hidden = true) }
-    fun dismissClone() = _ui.update { it.copy(cloning = null) }
+    fun dismissClone() = setClone(null)
 
     fun cancelClone() {
         cancelRequested = true
@@ -233,11 +349,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startClone(path: String) {
-        val c = _ui.value.cloning ?: return
+        val c = _clone.value ?: return
         if (c.running) return
         cancelRequested = false
         updateClone { it.copy(progress = CloneProgress(c.name, path), error = null, cancelling = false) }
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(cloneThread) {
             val dir = File(path)
             val existed = dir.exists()
             val wasEmpty = existed && dir.list()?.isEmpty() == true
@@ -253,10 +369,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 store.setToken(id, c.token)
                 val e = RepoEntry(id, c.name, parseUrl(c.url).first, path, c.url, branch, c.user, false, System.currentTimeMillis())
                 store.saveRepos(store.repos() + e)
-                reloadRepos(); refreshStatus(e)
+                reloadRepos()
                 log(c.name, "Clone", true, "Cloned to $path")
-                if (_ui.value.cloning?.hidden == true) { dismissClone(); toast("Cloned ${c.name}") }
+                if (_clone.value?.hidden == true) { dismissClone(); toast("Cloned ${c.name}") }
                 else updateClone { it.copy(doneId = id) }
+                // the first status of a big repo is slow; don't hold the popup for it
+                launch(Dispatchers.IO) { refreshStatus(e) }
             } catch (t: Throwable) {
                 cleanUp()
                 if (cancelRequested) {
@@ -267,6 +385,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     log(c.name, "Clone", false, m)
                     updateClone { it.copy(error = m, hidden = false) }
                 }
+            }
+        }
+    }
+
+    /** `git init` in a folder, optionally pointing origin somewhere. */
+    fun addNew(path: String, remote: String, user: String, token: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                GitActions.init(File(path), remote.trim())
+                addExisting(path, user, token)
+            } catch (t: Throwable) {
+                toast("Couldn't create: ${t.message}")
             }
         }
     }
@@ -288,11 +418,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun saveRepoSettings(id: String, user: String, token: String?, autoSync: Boolean) {
-        store.updateRepo(id) { it.copy(username = user, autoSync = autoSync) }
-        if (token != null) { store.setToken(id, token); authFailed.remove(id) }
-        reloadRepos()
-        refreshAll()
+    fun saveRepoSettings(id: String, user: String, token: String?, autoSync: Boolean, remote: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val e = repo(id) ?: return@launch
+            val url = remote.trim()
+            if (url.isNotEmpty() && url != e.remoteUrl) {
+                runCatching { GitActions.setRemote(e, url) }
+                    .onSuccess { store.updateRepo(id) { it.copy(remoteUrl = url, owner = parseUrl(url).first) } }
+                    .onFailure { toast("Couldn't set remote: ${it.message}") }
+            }
+            store.updateRepo(id) { it.copy(username = user, autoSync = autoSync) }
+            if (token != null) { store.setToken(id, token); authFailed.remove(id) }
+            reloadRepos()
+            refreshAll()
+        }
     }
 
     fun removeRepo(id: String, deleteFiles: Boolean) {
@@ -364,10 +503,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- file viewer / editor ----------
 
-    fun openFile(name: String, edit: Boolean = false) {
+    /** Opens a file by its path from the repo root (used by the file tree). */
+    fun openPath(rel: String) = load(rel, false)
+
+    /** Jumps to a folder from the file tree, leaving any commit view. */
+    fun showFolder(path: String) {
+        _d.update { it.copy(tab = 0, commit = null) }
+        goTo(path)
+    }
+
+    fun openFile(name: String, edit: Boolean = false) = load(_d.value.sub.let { if (it.isEmpty()) name else "$it/$name" }, edit)
+
+    private fun load(rel: String, edit: Boolean) {
         val id = _d.value.repoId ?: return
         val e = repo(id) ?: return
-        val rel = _d.value.sub.let { if (it.isEmpty()) name else "$it/$name" }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { RepoFiles.load(e.path, rel) }
                 .onSuccess { doc -> _d.update { if (it.repoId == id) it.copy(file = doc, editFile = edit) else it } }
@@ -421,9 +570,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val readme = runCatching { GitOps.readme(e, sub) }.getOrNull()
         val commits = runCatching { GitOps.log(e, 100) }.getOrDefault(emptyList())
         val changes = runCatching { GitOps.changes(e) }.getOrDefault(emptyList())
+        val op = runCatching { GitActions.opState(e) }.getOrDefault(RepoOpState())
         val meta = if (withMeta) runCatching { GitOps.meta(e) }.getOrNull() else _d.value.meta
         _d.update {
-            if (it.repoId == id && it.sub == sub) it.copy(files = files, readme = readme, commits = commits, changes = changes, meta = meta, loading = false)
+            if (it.repoId == id && it.sub == sub) it.copy(files = files, readme = readme, commits = commits, changes = changes, meta = meta, opState = op, loading = false)
             else it
         }
         // walking history can take a while on big repos, so the listing is shown first

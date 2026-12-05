@@ -6,6 +6,9 @@ Android git client (Kotlin, Jetpack Compose, JGit). UI ported from the GitLab-st
 - First-run setup: storage access and a default repository folder
 - Clone popup with nested or direct clone, live progress, cancel
 - File viewer and editor with syntax highlighting; image viewer
+- SSH (generate or import a key; host keys trusted on first use)
+- Branches, merge, rebase, stash, reset, revert, cherry-pick, tags, conflicts, patches (apply / am / export)
+- Git console and a searchable file tree
 - README rendering (Markdown + HTML), commit author avatars
 - Pull, push, force push (hold to confirm), commit all, branch switch
 - Files / Commits / Changes tabs, commit diffs, working-tree diffs

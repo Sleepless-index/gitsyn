@@ -40,7 +40,10 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
     val st = ui.statuses[e.id] ?: RepoStatus()
     val busy = e.id in ui.busy
     val commit = d.commit
+    var tree by remember(e.id) { mutableStateOf(false) }
+    val treeState = rememberTreeState(e.id)
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(p.bgApp).pointerInput(Unit) {}.statusBarsPadding()) {
         // header
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -52,6 +55,7 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
                 )
                 if (commit == null) Txt(e.branch, 12, color = p.muted, mono = true, maxLines = 1)
             }
+            IconBtn(Icons.Default.AccountTree) { tree = true }
             if (busy) {
                 Box(Modifier.size(44.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent) }
             } else IconBtn(Icons.Default.Sync) { vm.sync(e.id) }
@@ -61,7 +65,7 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
 
         if (commit == null) {
             Row(Modifier.fillMaxWidth().background(p.bgSurface)) {
-                listOf("Files", "Commits", if (d.changes.isNotEmpty()) "Changes ${d.changes.size}" else "Changes").forEachIndexed { i, label ->
+                listOf("Files", "Commits", if (d.changes.isNotEmpty()) "Changes ${d.changes.size}" else "Changes", "Console").forEachIndexed { i, label ->
                     val sel = d.tab == i
                     Column(
                         Modifier.weight(1f).height(44.dp).clickable { vm.setTab(i) },
@@ -91,13 +95,16 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
             Box(Modifier.fillMaxSize()) {
                 val shown = s.commit
                 when {
-                    shown != null -> CommitDetailView(vm, shown)
+                    shown != null -> CommitDetailView(vm, shown) { openSheet(SheetKind.Commit(e.id, shown.commit.sha)) }
                     s.tab == 0 -> FilesTab(vm, e, st, s, busy, openSheet)
                     s.tab == 1 -> CommitsTab(vm, s)
-                    else -> ChangesTab(vm, e, s, busy)
+                    s.tab == 2 -> ChangesTab(vm, e, s, busy, openSheet)
+                    else -> ConsoleTab(vm, s, busy)
                 }
             }
         }
+    }
+    FileTreeDrawer(vm, e, d.sub, treeState, tree) { tree = false }
     }
 }
 
@@ -310,57 +317,10 @@ private fun CommitsTab(vm: AppViewModel, d: DetailState) {
     }
 }
 
-// ---------------- Changes ----------------
-
-@Composable
-private fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean) {
-    val p = pal()
-    var msg by remember { mutableStateOf("") }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            GCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (d.changes.isEmpty()) {
-                        Txt("Working tree clean", 14, FontWeight.SemiBold)
-                    } else {
-                        Txt("${d.changes.size} changed ${if (d.changes.size == 1) "file" else "files"}", 14, FontWeight.SemiBold)
-                        Field(msg, { msg = it }, "Commit message")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ActionBtn("Commit all", Icons.Default.Check, enabled = msg.isNotBlank() && !busy) { vm.commit(e.id, msg.trim(), false); msg = "" }
-                            ActionBtn("Commit & push", Icons.Default.CloudUpload, filled = true, enabled = msg.isNotBlank() && !busy) { vm.commit(e.id, msg.trim(), true); msg = "" }
-                        }
-                    }
-                }
-            }
-        }
-        items(d.changes, key = { it.path }) { c ->
-            var open by remember(c.path) { mutableStateOf(false) }
-            val color = when (c.kind) {
-                "conflict" -> p.danger
-                "deleted" -> p.danger
-                "added", "untracked" -> p.ok
-                else -> p.warn
-            }
-            GCard(Modifier.fillMaxWidth().animateContentSize(), onClick = { open = !open }) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Txt(c.path, 12, mono = true, maxLines = 2, modifier = Modifier.weight(1f))
-                    Txt(c.kind.uppercase(), 10, FontWeight.Bold, color)
-                }
-                if (open) {
-                    val lines by produceState<List<String>?>(null, c.path) { value = vm.diffFor(c.path) }
-                    HorizontalDivider(color = p.border)
-                    if (lines == null) Txt("Loading…", 12, color = p.muted, modifier = Modifier.padding(12.dp))
-                    else DiffLines(lines!!)
-                }
-            }
-        }
-    }
-}
-
 // ---------------- Commit detail ----------------
 
 @Composable
-private fun CommitDetailView(vm: AppViewModel, cd: CommitDetail) {
+private fun CommitDetailView(vm: AppViewModel, cd: CommitDetail, onActions: () -> Unit) {
     val p = pal()
     val add = cd.files.sumOf { it.added }
     val del = cd.files.sumOf { it.removed }
@@ -374,6 +334,7 @@ private fun CommitDetailView(vm: AppViewModel, cd: CommitDetail) {
                         Txt("${cd.commit.author} authored ${ago(cd.commit.time)}", 12, color = p.muted)
                     }
                     Txt(cd.commit.sha, 11, color = p.muted, mono = true)
+                    ActionBtn("Commit actions", Icons.Default.MoreHoriz, modifier = Modifier.fillMaxWidth(), onClick = onActions)
                 }
             }
         }

@@ -160,10 +160,13 @@ fun Field(
 }
 
 @Composable
-fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(title: String, checked: Boolean, sub: String? = null, onChange: (Boolean) -> Unit) {
     val p = pal()
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Txt(title, 14, FontWeight.Medium, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Txt(title, 14, FontWeight.Medium)
+            if (sub != null) Txt(sub, 11, color = p.muted)
+        }
         Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = p.accent, checkedThumbColor = Color.White))
     }
 }
@@ -246,6 +249,19 @@ fun HoldButton(label: String, onConfirmed: () -> Unit) {
         Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(prog.value).background(p.danger.copy(alpha = 0.4f)))
         Txt(if (done) "Confirmed" else label, 14, FontWeight.SemiBold)
     }
+}
+
+@Composable
+fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val p = pal()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.bgSurface,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton({ onConfirm(); onDismiss() }) { Text(confirm, color = p.danger) } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 // ---------- helpers ----------

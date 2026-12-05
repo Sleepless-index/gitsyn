@@ -33,6 +33,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.gitsync.data.CloneProgress
 import app.gitsync.data.CloneUi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private enum class Phase { CONFIRM, RUNNING, DONE, FAILED }
@@ -73,9 +75,14 @@ fun CloneDialog(vm: AppViewModel, c: CloneUi, defaultBase: String) {
                         when (ph) {
                             Phase.CONFIRM -> {
                                 val nestedPath = File(base, c.name).path
-                                // list() is null when the folder doesn't exist yet
-                                val nestedFree = File(nestedPath).let { !it.isFile && it.list().isNullOrEmpty() }
-                                val directFree = File(base).list().isNullOrEmpty()
+                                val free by produceState<Pair<Boolean, Boolean>?>(null, nestedPath, base) {
+                                    value = withContext(Dispatchers.IO) {
+                                        // list() is null when the folder doesn't exist yet
+                                        File(nestedPath).let { !it.isFile && it.list().isNullOrEmpty() } to File(base).list().isNullOrEmpty()
+                                    }
+                                }
+                                val nestedFree = free?.first ?: true
+                                val directFree = free?.second ?: false
                                 val useNested = nested || !directFree
                                 Txt("Clone ${c.name}", 18, FontWeight.Bold)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -83,10 +90,10 @@ fun CloneDialog(vm: AppViewModel, c: CloneUi, defaultBase: String) {
                                     IconBtn(Icons.Default.FolderOpen, p.accent) { pick() }
                                 }
                                 Choice("Nested", nestedPath, useNested, true, if (nestedFree) null else "Already exists") { nested = true }
-                                Choice("Direct", base, !useNested, directFree, if (directFree) null else "Folder is not empty") { nested = false }
+                                Choice("Direct", base, !useNested, directFree, if (free == null || directFree) null else "Folder is not empty") { nested = false }
                                 Buttons(
                                     "Cancel", { vm.dismissClone() },
-                                    "Clone", !useNested || nestedFree,
+                                    "Clone", free != null && (!useNested || nestedFree),
                                 ) { vm.startClone(if (useNested) nestedPath else base) }
                             }
 

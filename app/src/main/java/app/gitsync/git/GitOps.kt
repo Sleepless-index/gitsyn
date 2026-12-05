@@ -14,6 +14,7 @@ import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.ProgressMonitor
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.Repository
+import org.eclipse.jgit.lib.RepositoryState
 import org.eclipse.jgit.revwalk.RevCommit
 import org.eclipse.jgit.revwalk.RevSort
 import org.eclipse.jgit.revwalk.RevTree
@@ -32,7 +33,7 @@ import java.util.Locale
 /** Blocking git helpers. Call from Dispatchers.IO only. HTTPS + token auth. */
 object GitOps {
 
-    private fun creds(user: String, token: String) =
+    internal fun creds(user: String, token: String) =
         if (token.isBlank()) null
         else UsernamePasswordCredentialsProvider(user.ifBlank { "token" }, token)
 
@@ -47,7 +48,7 @@ object GitOps {
         var c: Throwable? = t
         while (c != null) {
             val m = c.message?.lowercase().orEmpty()
-            if ("not authorized" in m || "authentication" in m || "401" in m || "403" in m || "credentials" in m) return true
+            if ("not authorized" in m || "auth fail" in m || "authentication" in m || "401" in m || "403" in m || "credentials" in m) return true
             c = c.cause
         }
         return false
@@ -58,7 +59,7 @@ object GitOps {
     fun clone(url: String, dir: File, user: String, token: String, monitor: ProgressMonitor): String {
         if (dir.exists() && !dir.listFiles().isNullOrEmpty()) error("Folder is not empty: ${dir.path}")
         dir.mkdirs()
-        Git.cloneRepository().setURI(url).setDirectory(dir)
+        Ssh.configure(Git.cloneRepository()).setURI(url).setDirectory(dir)
             .setCredentialsProvider(creds(user, token))
             .setProgressMonitor(monitor).call().use { return it.repository.branch ?: "main" }
     }
@@ -114,12 +115,12 @@ object GitOps {
 
     fun fetch(e: RepoEntry, token: String) {
         open(e).use { g ->
-            g.fetch().setRemoveDeletedRefs(true).setCredentialsProvider(creds(e.username, token)).call()
+            Ssh.configure(g.fetch()).setRemoveDeletedRefs(true).setCredentialsProvider(creds(e.username, token)).call()
         }
     }
 
     fun pull(e: RepoEntry, token: String): String = open(e).use { g ->
-        val r = g.pull().setCredentialsProvider(creds(e.username, token)).call()
+        val r = Ssh.configure(g.pull()).setCredentialsProvider(creds(e.username, token)).call()
         val ms = r.mergeResult?.mergeStatus
         when {
             r.isSuccessful -> ms?.toString() ?: "Up to date"
@@ -131,7 +132,7 @@ object GitOps {
     fun push(e: RepoEntry, token: String, force: Boolean) {
         open(e).use { g ->
             val b = g.repository.branch
-            val res = g.push().setRemote("origin")
+            val res = Ssh.configure(g.push()).setRemote("origin")
                 .setRefSpecs(RefSpec("refs/heads/$b:refs/heads/$b"))
                 .setForce(force)
                 .setCredentialsProvider(creds(e.username, token)).call()
@@ -152,7 +153,7 @@ object GitOps {
     /** Stages everything (incl. deletions) and commits. Returns false if there was nothing to commit. */
     fun commitAll(e: RepoEntry, message: String, name: String, email: String): Boolean {
         open(e).use { g ->
-            if (g.status().call().isClean) return false
+            if (g.status().call().isClean && g.repository.repositoryState == RepositoryState.SAFE) return false
             g.add().addFilepattern(".").call()
             g.add().addFilepattern(".").setUpdate(true).call()
             val who = PersonIdent(name.ifBlank { "Gitsync" }, email.ifBlank { "gitsync@localhost" })

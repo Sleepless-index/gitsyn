@@ -40,6 +40,22 @@ class SyntaxColors(dark: Boolean) {
     val number = SpanStyle(color = if (dark) Color(0xFFF0A868) else Color(0xFF9A5200))
     val keyword = SpanStyle(color = if (dark) Color(0xFFC39BF0) else Color(0xFF7B2FBF))
     val tag = SpanStyle(color = if (dark) Color(0xFF6CB6F5) else Color(0xFF0B63B0))
+
+    fun kind(s: SpanStyle) = when (s) {
+        comment -> Token.COMMENT
+        string -> Token.STRING
+        number -> Token.NUMBER
+        keyword -> Token.KEYWORD
+        else -> Token.TAG
+    }
+
+    fun color(t: Token) = when (t) {
+        Token.COMMENT -> comment
+        Token.STRING -> string
+        Token.NUMBER -> number
+        Token.KEYWORD -> keyword
+        Token.TAG -> tag
+    }.color
 }
 
 private fun AnnotatedString.Builder.line(s: String, lang: Lang, start: Int, c: SyntaxColors): Int {
@@ -116,6 +132,23 @@ fun highlightLines(lines: List<String>, lang: Lang, colors: SyntaxColors): List<
 }
 
 /** The whole text as one string with identical length, for the editor. */
+enum class Token { COMMENT, STRING, NUMBER, KEYWORD, TAG }
+
+/**
+ * Walks [text] line by line and reports tokens that overlap [from] until [to] as absolute offsets,
+ * so the editor can colour only what is on screen while keeping multi-line state correct.
+ */
+fun scanRange(text: String, lang: Lang, colors: SyntaxColors, from: Int, to: Int, emit: (Token, Int, Int) -> Unit) {
+    var state = CODE
+    var start = 0
+    while (start <= text.length && start < to) {
+        val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+        val styled = buildAnnotatedString { state = line(text.substring(start, end), lang, state, colors) }
+        if (end >= from) styled.spanStyles.forEach { r -> emit(colors.kind(r.item), start + r.start, start + r.end) }
+        start = end + 1
+    }
+}
+
 fun highlightText(text: String, lang: Lang, colors: SyntaxColors): AnnotatedString = buildAnnotatedString {
     var state = CODE
     text.split('\n').forEachIndexed { i, l ->
