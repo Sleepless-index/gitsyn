@@ -21,8 +21,7 @@ reset [--soft|--mixed|--hard] [rev], restore <path>
 revert <rev>, cherry-pick <rev>
 stash [list|pop|apply|drop], tag [name] [-d name]
 remote [-v], remote set-url origin <url>
-apply <file.patch>, am <file.patch>
-Phone folders work as paths: ~/storage/downloads/fix.patch"""
+apply <file.patch>, am <file.patch>"""
 
     fun split(line: String): List<String> {
         val out = ArrayList<String>()
@@ -42,26 +41,9 @@ Phone folders work as paths: ~/storage/downloads/fix.patch"""
         return out
     }
 
-    /** Maps the Termux and shell spellings of phone folders onto shared storage; other paths are relative to the repo. */
-    fun resolvePath(path: String, repo: File, storage: File): File {
-        val folders = listOf(
-            "~/storage/downloads" to "Download", "~/storage/shared" to "", "~/storage/dcim" to "DCIM",
-            "~/storage/pictures" to "Pictures", "~/storage/music" to "Music", "~/storage/movies" to "Movies",
-            "~/downloads" to "Download", "~/Download" to "Download", "~/Downloads" to "Download", "~" to "",
-        )
-        for ((prefix, folder) in folders) {
-            if (path == prefix || path.startsWith("$prefix/")) {
-                val base = if (folder.isEmpty()) storage else File(storage, folder)
-                val rest = path.removePrefix(prefix).trimStart('/')
-                return if (rest.isEmpty()) base else File(base, rest)
-            }
-        }
-        return File(path).let { if (it.isAbsolute) it else File(repo, path) }
-    }
-
-    /** Finds a patch by path; `*` in the file name is allowed when it matches exactly one file. */
-    private fun findPatch(path: String, repo: File, storage: File): File {
-        val f = resolvePath(path, repo, storage)
+    /** Finds a patch by full path or relative to the repo; `*` in the file name must match exactly one file. */
+    private fun findPatch(path: String, repo: File): File {
+        val f = File(path).let { if (it.isAbsolute) it else File(repo, path) }
         if (f.isFile) return f
         val siblings = f.parentFile?.listFiles().orEmpty().filter { it.isFile }
         if ('*' in f.name) {
@@ -108,10 +90,7 @@ Phone folders work as paths: ~/storage/downloads/fix.patch"""
         }.trimEnd()
     }
 
-    fun run(
-        e: RepoEntry, token: String, who: PersonIdent, line: String,
-        storage: File = File("/storage/emulated/0"),
-    ): String {
+    fun run(e: RepoEntry, token: String, who: PersonIdent, line: String): String {
         var args = split(line)
         if (args.firstOrNull() == "git") args = args.drop(1)
         val cmd = args.firstOrNull() ?: return HELP
@@ -122,7 +101,7 @@ Phone folders work as paths: ~/storage/downloads/fix.patch"""
         fun word(what: String) = words.firstOrNull() ?: error("Missing $what")
         fun only(vararg allowed: String) = flags.firstOrNull { it !in allowed }?.let { error("Unsupported option: $it") }
         fun open() = Git.open(File(e.path))
-        fun patchFile(): ByteArray = findPatch(word("patch file"), File(e.path), storage).readBytes()
+        fun patchFile(): ByteArray = findPatch(word("patch file"), File(e.path)).readBytes()
 
         return when (cmd) {
             "help" -> HELP

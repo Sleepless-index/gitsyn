@@ -3,7 +3,6 @@ package app.gitsync.ui
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Environment
 import android.os.Process
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -217,7 +216,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(busy = it.busy + id) }
         viewModelScope.launch(Dispatchers.IO) {
             val entry = try {
-                val out = Console.run(e, store.token(id), author(), line, Environment.getExternalStorageDirectory())
+                val out = Console.run(e, store.token(id), author(), line)
                 syncBranch(id)
                 ConsoleEntry(line, out.take(60_000), true)
             } catch (t: Throwable) {

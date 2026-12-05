@@ -33,17 +33,16 @@ class GitTest {
     private fun git(e: RepoEntry, line: String) = Console.run(e, "", who, line)
     private fun file(e: RepoEntry, name: String) = File(e.path, name)
 
-    @Test fun consoleStatusAndPhonePaths() {
+    @Test fun consoleStatusAndPatchPaths() {
         val e = repo("r")
         assertEquals("On branch main\n\nnothing to commit, working tree clean", git(e, "status"))
         file(e, "a.txt").writeText("one\n2\nthree\n")
         assertTrue(git(e, "status").contains("Changes not staged:\n  modified:  a.txt"))
-        val storage = tmp.newFolder("storage")
-        val patch = File(storage, "Download/fix.patch").apply { parentFile!!.mkdirs() }
-        patch.writeText("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,3 @@\n one\n-2\n+deux\n three\n")
-        val missing = runCatching { Console.run(e, "", who, "git apply ~/storage/downloads/.patch", storage) }
+        val folder = tmp.newFolder("downloads")
+        File(folder, "fix.patch").writeText("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,3 @@\n one\n-2\n+deux\n three\n")
+        val missing = runCatching { git(e, "apply ${folder.path}/nope.patch") }
         assertTrue(missing.exceptionOrNull()!!.message!!.contains("fix.patch"))
-        Console.run(e, "", who, "git apply ~/storage/downloads/*.patch", storage)
+        git(e, "git apply ${folder.path}/*.patch")
         assertEquals("one\ndeux\nthree\n", file(e, "a.txt").readText())
     }
 
