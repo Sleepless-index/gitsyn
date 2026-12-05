@@ -114,7 +114,7 @@ class GitTest {
         val keys = listOf(SshIdentity(private, ""), SshIdentity(File(dir, "user_ed25519").readText(), "secret"))
         keys.forEachIndexed { i, key ->
             val origin = tmp.newFolder("origin$i.git")
-            Git.init().setBare(true).setDirectory(origin).call().close()
+            Git.init().setBare(true).setDirectory(origin).call().use { it.repository.updateRef("HEAD").link("refs/heads/main") }
             val seed = repo("seed$i")
             val url = "ssh://$user@127.0.0.1:2222${origin.path}"
             Ssh.identity = { key }
