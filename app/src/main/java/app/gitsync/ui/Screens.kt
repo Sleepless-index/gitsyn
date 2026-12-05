@@ -1,5 +1,15 @@
 package app.gitsync.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.animateColorAsState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -32,6 +42,7 @@ import app.gitsync.data.RepoState
 import app.gitsync.data.RepoStatus
 import android.widget.Toast
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GitsyncApp(vm: AppViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -65,8 +76,11 @@ fun GitsyncApp(vm: AppViewModel) {
                 if (setup) {
                     SetupScreen(storage) { vm.setPrefs(ui.prefs.copy(repoBase = it)) }
                 } else Box(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                        AnimatedContent(tab, Modifier.weight(1f), transitionSpec = { slideFade(targetState > initialState) }, label = "tab") { t ->
+                    // the nav floats over the tabs, so they pad their bottom by however tall it is
+                    var navHeight by remember { mutableIntStateOf(0) }
+                    val navSpace = with(LocalDensity.current) { navHeight.toDp() }
+                    CompositionLocalProvider(LocalNavSpace provides navSpace) {
+                        AnimatedContent(tab, Modifier.fillMaxSize().statusBarsPadding(), transitionSpec = { slideFade(targetState > initialState) }, label = "tab") { t ->
                             Box(Modifier.fillMaxSize()) {
                                 when (t) {
                                     0 -> ReposScreen(vm, ui) { sheet = SheetKind.Clone }
@@ -75,14 +89,26 @@ fun GitsyncApp(vm: AppViewModel) {
                                 }
                             }
                         }
-                        val attention = ui.repos.count { r -> needsAttention(ui.statuses[r.id]?.state ?: RepoState.OK) }
-                        AnimatedVisibility(attention > 0) {
-                            AttentionPin(attention) {
-                                ui.repos.firstOrNull { r -> needsAttention(ui.statuses[r.id]?.state ?: RepoState.OK) }
-                                    ?.let { vm.openRepo(it.id) }
+                    }
+                    AnimatedVisibility(
+                        visible = !WindowInsets.isImeVisible,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        enter = slideInVertically { it } + fadeIn(),
+                        exit = slideOutVertically { it } + fadeOut(),
+                    ) {
+                        Column(
+                            Modifier.onSizeChanged { navHeight = it.height }.navigationBarsPadding().padding(bottom = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            val attention = ui.repos.count { r -> needsAttention(ui.statuses[r.id]?.state ?: RepoState.OK) }
+                            AnimatedVisibility(attention > 0) {
+                                AttentionPin(attention) {
+                                    ui.repos.firstOrNull { r -> needsAttention(ui.statuses[r.id]?.state ?: RepoState.OK) }
+                                        ?.let { vm.openRepo(it.id) }
+                                }
                             }
+                            FloatingNav(tab) { tab = it }
                         }
-                        TabBar(tab) { tab = it }
                     }
                     AnimatedVisibility(
                         visible = d.repoId != null,
@@ -106,6 +132,9 @@ fun GitsyncApp(vm: AppViewModel) {
         }
     }
 }
+
+/** Height the floating nav (and the attention pin above it) covers. */
+private val LocalNavSpace = compositionLocalOf { 0.dp }
 
 /** Reads the clone state itself so progress updates don't recompose the whole app. */
 @Composable
@@ -137,22 +166,32 @@ fun AttentionPin(count: Int, onClick: () -> Unit) {
     }
 }
 
+/** Icons only; the one you are on opens up to show its name. */
 @Composable
-fun TabBar(sel: Int, onSel: (Int) -> Unit) {
+fun FloatingNav(sel: Int, onSel: (Int) -> Unit) {
     val p = pal()
     val items = listOf("Repos" to Icons.Default.Folder, "Activity" to Icons.Default.History, "Settings" to Icons.Default.Settings)
-    Column(Modifier.fillMaxWidth().background(p.bgSurface)) {
-        HorizontalDivider(color = p.border)
-        Row(Modifier.navigationBarsPadding()) {
-            items.forEachIndexed { i, (label, icon) ->
-                val c = if (i == sel) p.accent else p.muted
-                Column(
-                    Modifier.weight(1f).height(56.dp).clickable { onSel(i) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(icon, null, Modifier.size(22.dp), tint = c)
-                    Txt(label, 10, FontWeight.SemiBold, c)
+    val bar = RoundedCornerShape(32.dp)
+    Row(
+        Modifier.shadow(12.dp, bar).clip(bar).background(p.bgSurface).border(1.dp, p.borderStrong, bar)
+            .pointerInput(Unit) {}.padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        items.forEachIndexed { i, (label, icon) ->
+            val on = i == sel
+            val background by animateColorAsState(if (on) p.accent else Color.Transparent, label = "navBg")
+            val tint by animateColorAsState(if (on) Color.White else p.muted, label = "navTint")
+            Row(
+                Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(background)
+                    .selectable(selected = on, role = Role.Tab) { onSel(i) }.padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, label, Modifier.size(22.dp), tint = tint)
+                AnimatedVisibility(on, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
+                    Row {
+                        Spacer(Modifier.width(8.dp))
+                        Txt(label, 13, FontWeight.SemiBold, Color.White, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
@@ -184,7 +223,7 @@ fun ReposScreen(vm: AppViewModel, ui: UiState, onAdd: () -> Unit) {
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = LocalNavSpace.current + 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
@@ -233,7 +272,7 @@ fun ActivityScreen(vm: AppViewModel, ui: UiState) {
     val p = pal()
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = LocalNavSpace.current + 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
@@ -326,6 +365,6 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
                 Txt("Gitsync 0.5.0", 12, color = p.muted)
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(LocalNavSpace.current))
     }
 }
