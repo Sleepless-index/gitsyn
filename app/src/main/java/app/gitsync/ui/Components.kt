@@ -1,0 +1,235 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package app.gitsync.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.gitsync.data.RepoState
+import kotlinx.coroutines.launch
+
+@Composable
+fun Txt(
+    text: String,
+    size: Int = 14,
+    weight: FontWeight = FontWeight.Normal,
+    color: Color = pal().text,
+    mono: Boolean = false,
+    maxLines: Int = Int.MAX_VALUE,
+    softWrap: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text, modifier, color = color, fontSize = size.sp, fontWeight = weight,
+        fontFamily = if (mono) FontFamily.Monospace else null,
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis, softWrap = softWrap,
+    )
+}
+
+@Composable
+fun GCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val p = pal()
+    val shape = RoundedCornerShape(8.dp)
+    val m = modifier.clip(shape).background(p.bgSurface).border(1.dp, p.border, shape)
+    Column(if (onClick != null) m.clickable(onClick = onClick) else m, content = content)
+}
+
+@Composable
+fun BranchChip(text: String) {
+    val p = pal()
+    val shape = RoundedCornerShape(4.dp)
+    Box(Modifier.clip(shape).background(p.bgRaised).border(1.dp, p.border, shape).padding(horizontal = 6.dp, vertical = 2.dp)) {
+        Txt(text, 11, color = p.text, mono = true, maxLines = 1)
+    }
+}
+
+@Composable
+fun Dot(color: Color, size: Int = 8) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(color))
+}
+
+@Composable
+fun IconBtn(icon: ImageVector, tint: Color = pal().muted, onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick), Alignment.Center) {
+        Icon(icon, null, Modifier.size(20.dp), tint = tint)
+    }
+}
+
+@Composable
+fun ActionBtn(
+    text: String,
+    icon: ImageVector? = null,
+    filled: Boolean = false,
+    color: Color = pal().accent,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val p = pal()
+    val shape = RoundedCornerShape(6.dp)
+    val fg = if (filled) Color.White else p.text
+    Row(
+        modifier.height(36.dp).clip(shape)
+            .background(if (filled) color else Color.Transparent)
+            .border(1.dp, if (filled) color else p.borderStrong, shape)
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(16.dp), tint = fg)
+        Txt(text, 13, FontWeight.SemiBold, fg, maxLines = 1)
+    }
+}
+
+@Composable
+fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
+    val p = pal()
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        Modifier.clip(shape)
+            .background(if (selected) p.accent else p.bgRaised)
+            .border(1.dp, if (selected) p.accent else p.border, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+    ) { Txt(text, 13, FontWeight.Medium, if (selected) Color.White else p.text) }
+}
+
+@Composable
+fun Field(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    password: Boolean = false,
+    mono: Boolean = false,
+) {
+    val p = pal()
+    OutlinedTextField(
+        value = value, onValueChange = onChange, modifier = modifier,
+        label = { Text(label) }, singleLine = true,
+        textStyle = TextStyle(fontSize = 14.sp, fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default),
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Text),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = p.accent, unfocusedBorderColor = p.border,
+            focusedTextColor = p.text, unfocusedTextColor = p.text,
+            focusedLabelColor = p.accent, unfocusedLabelColor = p.muted, cursorColor = p.accent,
+        ),
+    )
+}
+
+@Composable
+fun SwitchRow(title: String, sub: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val p = pal()
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Txt(title, 14, FontWeight.Medium)
+            if (sub != null) Txt(sub, 12, color = p.muted)
+        }
+        Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = p.accent, checkedThumbColor = Color.White))
+    }
+}
+
+@Composable
+fun BottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val p = pal()
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.bgSurface, contentColor = p.text) {
+        Column(
+            Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)
+                .navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
+        )
+    }
+}
+
+/** Press and hold for 1.5s to confirm a destructive action. */
+@Composable
+fun HoldButton(label: String, onConfirmed: () -> Unit) {
+    val p = pal()
+    val prog = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var done by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier.fillMaxWidth().height(48.dp).clip(shape).background(p.bgRaised).border(1.dp, p.danger, shape)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    if (done) return@detectTapGestures
+                    val job = scope.launch {
+                        prog.animateTo(1f, tween(1500, easing = LinearEasing))
+                        done = true
+                        onConfirmed()
+                    }
+                    tryAwaitRelease()
+                    if (!done) {
+                        job.cancel()
+                        scope.launch { prog.snapTo(0f) }
+                    }
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(prog.value).background(p.danger.copy(alpha = 0.4f)))
+        Txt(if (done) "Confirmed" else label, 14, FontWeight.SemiBold)
+    }
+}
+
+// ---------- helpers ----------
+
+fun ago(t: Long): String {
+    if (t <= 0) return "never"
+    val s = (System.currentTimeMillis() - t) / 1000
+    return when {
+        s < 60 -> "just now"
+        s < 3600 -> "${s / 60}m ago"
+        s < 86400 -> "${s / 3600}h ago"
+        s < 86400L * 60 -> "${s / 86400}d ago"
+        else -> "${s / (86400L * 30)}mo ago"
+    }
+}
+
+fun fmtSize(b: Long): String = when {
+    b >= 1L shl 30 -> "%.1f GiB".format(b / (1L shl 30).toDouble())
+    b >= 1L shl 20 -> "%.1f MiB".format(b / (1L shl 20).toDouble())
+    b >= 1L shl 10 -> "%.1f KiB".format(b / (1L shl 10).toDouble())
+    else -> "$b B"
+}
+
+fun stateColor(s: RepoState, p: Pal): Color = when (s) {
+    RepoState.OK -> p.ok
+    RepoState.DIVERGED, RepoState.CONFLICT, RepoState.ERROR -> p.danger
+    else -> p.warn
+}
+
+fun needsAttention(s: RepoState) =
+    s == RepoState.DIVERGED || s == RepoState.DIRTY || s == RepoState.CONFLICT || s == RepoState.AUTH || s == RepoState.ERROR

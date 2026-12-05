@@ -1,0 +1,311 @@
+package app.gitsync.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.gitsync.data.RepoState
+import app.gitsync.data.RepoStatus
+import android.widget.Toast
+
+@Composable
+fun GitsyncApp(vm: AppViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val d by vm.detail.collectAsStateWithLifecycle()
+    val dark = when (ui.prefs.theme) {
+        "light" -> false
+        "system" -> isSystemInDarkTheme()
+        else -> true
+    }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var sheet by remember { mutableStateOf<SheetKind?>(null) }
+    val ctx = LocalContext.current
+
+    LaunchedEffect(ui.toast) {
+        ui.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); vm.clearToast() }
+    }
+    BackHandler(enabled = d.repoId != null) { vm.back() }
+
+    GitsyncTheme(dark) {
+        val p = pal()
+        Surface(Modifier.fillMaxSize(), color = p.bgApp, contentColor = p.text) {
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                    Box(Modifier.weight(1f)) {
+                        when (tab) {
+                            0 -> ReposScreen(vm, ui) { sheet = SheetKind.Clone }
+                            1 -> ActivityScreen(vm, ui)
+                            else -> SettingsScreen(vm, ui)
+                        }
+                    }
+                    val attention = ui.repos.count { r -> needsAttention(ui.statuses[r.id]?.state ?: RepoState.OK) }
+                    if (attention > 0) {
+                        AttentionPin(attention) {
+                            ui.repos.firstOrNull { r -> needsAttention(ui.statuses[r.id]?.state ?: RepoState.OK) }
+                                ?.let { vm.openRepo(it.id) }
+                        }
+                    }
+                    TabBar(tab) { tab = it }
+                }
+                AnimatedVisibility(
+                    visible = d.repoId != null,
+                    enter = slideInHorizontally { it },
+                    exit = slideOutHorizontally { it },
+                ) { DetailScreen(vm, ui, d) { sheet = it } }
+
+                SheetHost(vm, ui, sheet) { sheet = it }
+            }
+        }
+    }
+}
+
+@Composable
+fun ScreenHeader(title: String, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Txt(title, 22, FontWeight.Bold, modifier = Modifier.weight(1f))
+        actions()
+    }
+}
+
+@Composable
+fun AttentionPin(count: Int, onClick: () -> Unit) {
+    val p = pal()
+    GCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), onClick) {
+        Row(Modifier.height(48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Dot(p.warn, 10)
+            Spacer(Modifier.width(10.dp))
+            Txt("$count ${if (count == 1) "repo needs" else "repos need"} attention", 13, FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+fun TabBar(sel: Int, onSel: (Int) -> Unit) {
+    val p = pal()
+    val items = listOf("Repos" to Icons.Default.Folder, "Activity" to Icons.Default.History, "Settings" to Icons.Default.Settings)
+    Column(Modifier.fillMaxWidth().background(p.bgSurface)) {
+        HorizontalDivider(color = p.border)
+        Row(Modifier.navigationBarsPadding()) {
+            items.forEachIndexed { i, (label, icon) ->
+                val c = if (i == sel) p.accent else p.muted
+                Column(
+                    Modifier.weight(1f).height(56.dp).clickable { onSel(i) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(icon, null, Modifier.size(22.dp), tint = c)
+                    Txt(label, 10, FontWeight.SemiBold, c)
+                }
+            }
+        }
+    }
+}
+
+fun statusSummary(st: RepoStatus): String {
+    val parts = mutableListOf<String>()
+    when (st.state) {
+        RepoState.AUTH -> parts += "auth needed"
+        RepoState.CONFLICT -> parts += "conflict"
+        RepoState.ERROR -> parts += "error"
+        else -> {}
+    }
+    if (st.ahead > 0) parts += "↑${st.ahead}"
+    if (st.behind > 0) parts += "↓${st.behind}"
+    if (st.changes > 0) parts += "${st.changes} changed"
+    return parts.joinToString("  ")
+}
+
+// ---------------- Repos ----------------
+
+@Composable
+fun ReposScreen(vm: AppViewModel, ui: UiState, onAdd: () -> Unit) {
+    val p = pal()
+    var searching by remember { mutableStateOf(false) }
+    var q by remember { mutableStateOf("") }
+    val list = ui.repos.filter { q.isBlank() || "${it.owner}/${it.name}".contains(q, ignoreCase = true) }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            ScreenHeader("Projects") {
+                IconBtn(Icons.Default.Search) { searching = !searching; if (!searching) q = "" }
+                IconBtn(Icons.Default.Sync) { vm.fetchAll() }
+                IconBtn(Icons.Default.Add, onClick = onAdd)
+            }
+        }
+        if (searching) item { Field(q, { q = it }, "Search projects") }
+        if (ui.cloning) item {
+            GCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = p.accent)
+                    Spacer(Modifier.width(12.dp))
+                    Txt("Cloning…", 14, FontWeight.Medium)
+                }
+            }
+        }
+        if (list.isEmpty() && !ui.cloning) item {
+            Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Txt("No projects yet", 16, FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Txt("Tap + to clone a repository or add a local folder.", 13, color = p.muted)
+            }
+        }
+        items(list, key = { it.id }) { r ->
+            val st = ui.statuses[r.id] ?: RepoStatus()
+            GCard(Modifier.fillMaxWidth(), onClick = { vm.openRepo(r.id) }) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (r.owner.isNotBlank()) Txt("${r.owner} / ", 15, color = p.muted)
+                        Txt(r.name, 15, FontWeight.SemiBold, maxLines = 1)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BranchChip(r.branch)
+                        Txt(statusSummary(st), 12, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f))
+                        Txt(ago(r.lastSynced), 12, color = p.muted)
+                        if (r.id in ui.busy) CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = p.accent)
+                        else Dot(stateColor(st.state, p))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------- Activity ----------------
+
+@Composable
+fun ActivityScreen(vm: AppViewModel, ui: UiState) {
+    val p = pal()
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            ScreenHeader("Activity") {
+                IconBtn(Icons.Default.Sync) { vm.syncAll() }
+                IconBtn(Icons.Default.Delete) { vm.clearLog() }
+            }
+        }
+        if (ui.log.isEmpty()) item {
+            Txt("Nothing yet. Pull, push or sync a repo and it will show up here.", 13, color = p.muted, modifier = Modifier.padding(16.dp))
+        }
+        items(ui.log) { l ->
+            GCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.padding(top = 5.dp)) { Dot(if (l.ok) p.ok else p.danger) }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Txt("${l.repo} · ${l.action}", 14, FontWeight.SemiBold, maxLines = 1)
+                        Txt(l.message, 12, color = p.muted, maxLines = 4)
+                    }
+                    Txt(ago(l.time), 11, color = p.muted)
+                }
+            }
+        }
+    }
+}
+
+// ---------------- Settings ----------------
+
+@Composable
+fun SettingsScreen(vm: AppViewModel, ui: UiState) {
+    val p = pal()
+    val pr = ui.prefs
+    val ctx = LocalContext.current
+    fun hasAllFiles() = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+    var allFiles by remember { mutableStateOf(hasAllFiles()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allFiles = hasAllFiles() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ScreenHeader("Settings")
+
+        GCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Txt("Background sync", 15, FontWeight.SemiBold)
+                SwitchRow("Auto sync", "Commit, pull and push repos that have auto sync turned on", pr.autoSync) { vm.setPrefs(pr.copy(autoSync = it)) }
+                Txt("Interval", 12, color = p.muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(15, 30, 60, 180).forEach { m ->
+                        Pill(if (m < 60) "${m}m" else "${m / 60}h", pr.intervalMin == m) { vm.setPrefs(pr.copy(intervalMin = m)) }
+                    }
+                }
+                SwitchRow("Wi-Fi only", "Skip sync on mobile data", pr.wifiOnly) { vm.setPrefs(pr.copy(wifiOnly = it)) }
+                Txt("Android runs background work at its own pace, so the interval is a minimum of 15 minutes and not exact.", 11, color = p.muted)
+            }
+        }
+
+        GCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Txt("Commit author", 15, FontWeight.SemiBold)
+                Field(pr.authorName, { vm.setPrefs(pr.copy(authorName = it)) }, "Name")
+                Field(pr.authorEmail, { vm.setPrefs(pr.copy(authorEmail = it)) }, "Email")
+            }
+        }
+
+        GCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Txt("Appearance", 15, FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("dark" to "Dark", "light" to "Light", "system" to "System").forEach { (k, l) ->
+                        Pill(l, pr.theme == k) { vm.setPrefs(pr.copy(theme = k)) }
+                    }
+                }
+            }
+        }
+
+        GCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Txt("Storage access", 15, FontWeight.SemiBold)
+                Txt(
+                    if (allFiles) "All files access is on. Repos can live anywhere, e.g. /storage/emulated/0/."
+                    else "Repos default to the app's own folder. Turn on All files access to clone into shared storage (for Termux, Obsidian, etc).",
+                    12, color = p.muted,
+                )
+                if (!allFiles && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    ActionBtn("Grant access", Icons.Default.Lock, filled = true) {
+                        ctx.startActivity(
+                            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}"))
+                        )
+                    }
+                }
+            }
+        }
+
+        GCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Txt("About", 15, FontWeight.SemiBold)
+                Txt("Gitsync 0.1.0 · HTTPS + access token auth", 12, color = p.muted)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
