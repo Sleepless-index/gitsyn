@@ -22,7 +22,7 @@ jobs:
           ssh-keygen -q -t ed25519 -N '' -f $D/host
           ssh-keygen -q -t ed25519 -N 'secret' -f $D/user_ed25519
           cp $D/user_ed25519.pub $D/authorized_keys
-          /usr/sbin/sshd -p 2222 -h $D/host -o AuthorizedKeysFile=$D/authorized_keys -o StrictModes=no -o UsePAM=no -o PidFile=$D/pid -E $D/log
+          /usr/sbin/sshd -f /dev/null -p 2222 -h $D/host -o AuthorizedKeysFile=$D/authorized_keys -o StrictModes=no -o UsePAM=no -o PidFile=$D/pid -E $D/log
           echo "SSH_TEST_DIR=$D" >> $GITHUB_ENV
       - run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
