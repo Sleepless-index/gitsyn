@@ -40,6 +40,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import app.gitsync.data.RepoState
 import kotlinx.coroutines.launch
 
@@ -184,11 +190,17 @@ fun slideFade(forward: Boolean): ContentTransform {
 /**
  * Drawn inside the activity window on purpose. Material's ModalBottomSheet opens its own window whose
  * back callback outranks the keyboard, so a back swipe closed the whole sheet instead of the keyboard.
- * There is also no drag-to-dismiss, so swipes inside the sheet only scroll it.
+ * Only the grab handle drags the sheet away, so swipes inside it just scroll.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalAnimationApi::class)
 @Composable
-fun BottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun BottomSheet(
+    onDismiss: () -> Unit,
+    header: (@Composable ColumnScope.() -> Unit)? = null,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+    tall: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val p = pal()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -202,20 +214,78 @@ fun BottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Un
     val slide = LocalSheetScope.current?.run {
         Modifier.animateEnterExit(enter = slideInVertically(tween(260)) { it }, exit = slideOutVertically(tween(200)) { it })
     } ?: Modifier
+    var drag by remember { mutableFloatStateOf(0f) }
+    val threshold = with(LocalDensity.current) { 80.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
                 .clickable(interactionSource = null, indication = null, onClick = back)
         )
         Column(
-            Modifier.align(Alignment.BottomCenter).then(slide).fillMaxWidth().statusBarsPadding().padding(top = 24.dp)
+            Modifier.align(Alignment.BottomCenter).then(slide).offset { IntOffset(0, drag.roundToInt()) }
+                .fillMaxWidth().statusBarsPadding().padding(top = 24.dp)
+                .then(if (tall) Modifier.fillMaxHeight() else Modifier)
                 .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.bgSurface)
                 .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
-                .imePadding().navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
-        )
+                .imePadding().navigationBarsPadding(),
+        ) {
+            Box(
+                Modifier.fillMaxWidth().height(24.dp).draggable(
+                    rememberDraggableState { drag = (drag + it).coerceAtLeast(0f) },
+                    Orientation.Vertical,
+                    onDragStopped = { velocity -> if (drag > threshold || velocity > 1500f) onDismiss() else drag = 0f },
+                ),
+                Alignment.Center,
+            ) {
+                Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(p.borderStrong))
+            }
+            if (header != null) Column(
+                Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), content = header,
+            )
+            Column(
+                Modifier.weight(1f, fill = tall).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
+            )
+            if (footer != null) Column(
+                Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), content = footer,
+            )
+        }
+    }
+}
+
+/** One tappable choice inside a sheet. */
+@Composable
+fun SheetRow(
+    icon: ImageVector,
+    title: String,
+    sub: String? = null,
+    selected: Boolean = false,
+    danger: Boolean = false,
+    mono: Boolean = false,
+    enabled: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val p = pal()
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f).clip(shape)
+            .background(if (selected) p.accent.copy(alpha = 0.16f) else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onClick)
+            .heightIn(min = 54.dp).padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = if (trailing == null) 8.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(p.bgRaised), Alignment.Center) {
+            Icon(icon, null, Modifier.size(18.dp), tint = if (danger) p.danger else if (selected) p.accent else p.muted)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Txt(title, 14, FontWeight.Medium, if (danger) p.danger else p.text, mono = mono, maxLines = 1)
+            if (sub != null) Txt(sub, 11, color = p.muted, maxLines = 1)
+        }
+        trailing?.invoke()
     }
 }
 

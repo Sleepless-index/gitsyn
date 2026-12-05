@@ -12,6 +12,7 @@ import org.eclipse.jgit.lib.BranchTrackingStatus
 import org.eclipse.jgit.lib.FileMode
 import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.ProgressMonitor
+import org.eclipse.jgit.lib.Ref
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.lib.RepositoryState
@@ -229,12 +230,16 @@ object GitOps {
 
     // ---------- branches ----------
 
-    fun branches(e: RepoEntry): List<Pair<String, Boolean>> = open(e).use { g ->
-        val local = g.branchList().call().map { Repository.shortenRefName(it.name) }
-        val remote = g.branchList().setListMode(ListMode.REMOTE).call()
-            .map { it.name.removePrefix("refs/remotes/origin/") }
-            .filter { it != "HEAD" && !it.startsWith("refs/") && it !in local }
-        local.map { it to true } + remote.distinct().map { it to false }
+    fun branches(e: RepoEntry): List<BranchItem> = open(e).use { g ->
+        RevWalk(g.repository).use { walk ->
+            fun time(ref: Ref) = runCatching { walk.parseCommit(ref.objectId).commitTime * 1000L }.getOrDefault(0L)
+            val local = g.branchList().call().map { BranchItem(Repository.shortenRefName(it.name), true, time(it)) }
+            val names = local.map { it.name }.toSet()
+            val remote = g.branchList().setListMode(ListMode.REMOTE).call()
+                .map { BranchItem(it.name.removePrefix("refs/remotes/origin/"), false, time(it)) }
+                .filter { it.name != "HEAD" && !it.name.startsWith("refs/") && it.name !in names }
+            local + remote.distinctBy { it.name }
+        }
     }
 
     fun checkout(e: RepoEntry, name: String) {

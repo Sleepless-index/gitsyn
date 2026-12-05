@@ -1,7 +1,5 @@
 package app.gitsync.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,7 +11,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.gitsync.data.ChangeItem
@@ -23,27 +20,14 @@ import app.gitsync.git.GitActions
 @Composable
 fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean, openSheet: (SheetKind) -> Unit) {
     val p = pal()
-    val ctx = LocalContext.current
     var msg by remember(e.id) { mutableStateOf("") }
     var amend by remember(e.id) { mutableStateOf(false) }
     // files are included unless unticked, so new changes are picked up automatically
     var skipped by remember(e.id) { mutableStateOf(emptySet<String>()) }
-    var menu by remember { mutableStateOf(false) }
     var discarding by remember { mutableStateOf<List<String>?>(null) }
     val op = d.opState
     val conflicts = d.changes.count { it.kind == "conflict" }
     val selected = d.changes.map { it.path }.filter { op.active || it !in skipped }
-
-    val patchPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val bytes = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-            if (bytes != null) vm.op(e.id, "Apply patch") { r, _, who ->
-                // format-patch output carries commits, plain diffs only touch the working tree
-                if (String(bytes, 0, minOf(bytes.size, 200)).startsWith("From ")) GitActions.am(r, bytes, who)
-                else "Applied to ${GitActions.apply(r, bytes).size} files"
-            }
-        }
-    }
 
     fun commit(push: Boolean) {
         vm.commitFiles(e.id, selected, msg.trim(), amend, push)
@@ -73,21 +57,8 @@ fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean, op
                             if (d.changes.isEmpty()) "Working tree clean" else "${selected.size} of ${d.changes.size} selected",
                             14, FontWeight.SemiBold, modifier = Modifier.weight(1f),
                         )
-                        Box {
-                            IconBtn(Icons.Default.MoreVert) { menu = true }
-                            DropdownMenu(menu, { menu = false }) {
-                                @Composable
-                                fun entry(label: String, enabled: Boolean = true, run: () -> Unit) =
-                                    DropdownMenuItem(text = { Text(label) }, enabled = enabled && !busy, onClick = { menu = false; run() })
-                                entry("Stash changes", d.changes.isNotEmpty() && !op.active) {
-                                    val m = msg.trim()
-                                    vm.op(e.id, "Stash") { r, _, who -> GitActions.stash(r, m, who) }
-                                    msg = ""
-                                }
-                                entry("Stashes") { openSheet(SheetKind.Stash(e.id)) }
-                                entry("Apply patch file") { patchPicker.launch(arrayOf("*/*")) }
-                                entry("Discard all changes", d.changes.isNotEmpty() && !op.active) { discarding = d.changes.map { it.path } }
-                            }
+                        IconBtn(Icons.Default.MoreVert) {
+                            openSheet(SheetKind.Changes(e.id, msg.trim(), d.changes.map { it.path }, op.active) { msg = "" })
                         }
                     }
                     if (!op.rebasing) {

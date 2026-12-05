@@ -323,7 +323,7 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Txt("About", 15, FontWeight.SemiBold)
-                Txt("Gitsync 0.4.0", 12, color = p.muted)
+                Txt("Gitsync 0.5.0", 12, color = p.muted)
             }
         }
         Spacer(Modifier.height(8.dp))

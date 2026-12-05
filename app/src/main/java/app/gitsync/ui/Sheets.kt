@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.gitsync.data.RepoEntry
 import app.gitsync.data.RepoStatus
-import app.gitsync.git.GitActions
 import app.gitsync.git.Ssh
 
 sealed interface SheetKind {
@@ -34,6 +33,10 @@ sealed interface SheetKind {
     data class Stash(val id: String) : SheetKind
     data class Tags(val id: String) : SheetKind
     data class Commit(val id: String, val sha: String) : SheetKind
+    data object Add : SheetKind
+    data class Pull(val id: String) : SheetKind
+    data class Push(val id: String) : SheetKind
+    data class Changes(val id: String, val message: String, val paths: List<String>, val inOperation: Boolean, val onStashed: () -> Unit) : SheetKind
 }
 
 @Composable
@@ -57,6 +60,10 @@ fun SheetHost(vm: AppViewModel, ui: UiState, kind: SheetKind?, set: (SheetKind?)
                     is SheetKind.Stash -> repo(k.id)?.let { StashSheet(vm, it, close) }
                     is SheetKind.Tags -> repo(k.id)?.let { TagsSheet(vm, it, close) }
                     is SheetKind.Commit -> repo(k.id)?.let { CommitSheet(vm, it, k.sha, close) }
+                    SheetKind.Add -> AddFileSheet(vm, set)
+                    is SheetKind.Pull -> repo(k.id)?.let { PullSheet(vm, it, close) }
+                    is SheetKind.Push -> repo(k.id)?.let { PushSheet(vm, it, set) }
+                    is SheetKind.Changes -> repo(k.id)?.let { ChangesSheet(vm, it, k, k.id in ui.busy, set) }
                     is SheetKind.NewItem -> NewItemDialog(k.dir, { vm.createItem(it, k.dir) }, close)
                 }
             }
@@ -146,16 +153,7 @@ fun RepoSettingsSheet(vm: AppViewModel, e: RepoEntry, set: (SheetKind?) -> Unit)
             vm.saveRepoSettings(e.id, user.trim(), token.ifBlank { null }, auto, remote)
             set(null)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionBtn("Fetch", Icons.Default.Sync, modifier = Modifier.weight(1f)) { vm.fetch(e.id); set(null) }
-            ActionBtn("Force push…", Icons.Default.Warning, color = p.danger, modifier = Modifier.weight(1f)) { set(SheetKind.Force(e.id)) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionBtn("Pull (rebase)", Icons.Default.CloudDownload, modifier = Modifier.weight(1f)) {
-                vm.op(e.id, "Pull") { r, t, who -> GitActions.pullRebase(r, t, who) }; set(null)
-            }
-            ActionBtn("Tags", Icons.Default.Sell, modifier = Modifier.weight(1f)) { set(SheetKind.Tags(e.id)) }
-        }
+        ActionBtn("Tags", Icons.Default.Sell, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Tags(e.id)) }
         ActionBtn("Remove project", Icons.Default.Delete, color = p.danger, modifier = Modifier.fillMaxWidth()) { confirmRemove = true }
     }
 

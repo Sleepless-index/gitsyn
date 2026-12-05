@@ -1,0 +1,87 @@
+package app.gitsync.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import app.gitsync.data.RepoEntry
+import app.gitsync.git.GitActions
+
+/** "+" on the Files tab. */
+@Composable
+fun AddFileSheet(vm: AppViewModel, set: (SheetKind?) -> Unit) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) vm.copyIn(uri)
+        set(null)
+    }
+    BottomSheet({ set(null) }) {
+        Txt("Add", 20, FontWeight.Bold)
+        SheetRow(Icons.Default.NoteAdd, "New file") { set(SheetKind.NewItem(false)) }
+        SheetRow(Icons.Default.FileUpload, "Upload file") { picker.launch("*/*") }
+        SheetRow(Icons.Default.CreateNewFolder, "New directory") { set(SheetKind.NewItem(true)) }
+    }
+}
+
+/** Long-press on Pull. */
+@Composable
+fun PullSheet(vm: AppViewModel, e: RepoEntry, onDismiss: () -> Unit) {
+    BottomSheet(onDismiss) {
+        Txt("Pull", 20, FontWeight.Bold)
+        SheetRow(Icons.Default.CloudDownload, "Pull", sub = "Merges remote commits") { vm.pull(e.id); onDismiss() }
+        SheetRow(Icons.Default.LowPriority, "Pull with rebase", sub = "Replays your commits on top") {
+            vm.op(e.id, "Pull") { r, t, who -> GitActions.pullRebase(r, t, who) }; onDismiss()
+        }
+        SheetRow(Icons.Default.Sync, "Fetch only") { vm.fetch(e.id); onDismiss() }
+    }
+}
+
+/** Long-press on Push. */
+@Composable
+fun PushSheet(vm: AppViewModel, e: RepoEntry, set: (SheetKind?) -> Unit) {
+    BottomSheet({ set(null) }) {
+        Txt("Push", 20, FontWeight.Bold)
+        SheetRow(Icons.Default.CloudUpload, "Push") { vm.push(e.id, false); set(null) }
+        SheetRow(Icons.Default.Sell, "Push tags") {
+            vm.op(e.id, "Tag") { r, t, _ -> GitActions.pushTags(r, t) }; set(null)
+        }
+        SheetRow(Icons.Default.Warning, "Force push…", sub = "Overwrites the remote branch", danger = true) { set(SheetKind.Force(e.id)) }
+    }
+}
+
+/** Overflow menu on the Changes tab. */
+@Composable
+fun ChangesSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.Changes, busy: Boolean, set: (SheetKind?) -> Unit) {
+    val ctx = LocalContext.current
+    var discarding by remember { mutableStateOf(false) }
+    val dirty = k.paths.isNotEmpty() && !k.inOperation
+    val patchPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val bytes = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            if (bytes != null) vm.op(e.id, "Apply patch") { r, _, who ->
+                // format-patch output carries commits, plain diffs only touch the working tree
+                if (String(bytes, 0, minOf(bytes.size, 200)).startsWith("From ")) GitActions.am(r, bytes, who)
+                else "Applied to ${GitActions.apply(r, bytes).size} files"
+            }
+        }
+        set(null)
+    }
+    BottomSheet({ set(null) }) {
+        Txt("Changes", 20, FontWeight.Bold)
+        SheetRow(Icons.Default.Inventory2, "Stash changes", enabled = dirty && !busy) {
+            val m = k.message
+            vm.op(e.id, "Stash") { r, _, who -> GitActions.stash(r, m, who) }
+            k.onStashed(); set(null)
+        }
+        SheetRow(Icons.Default.Layers, "Stashes", enabled = !busy) { set(SheetKind.Stash(e.id)) }
+        SheetRow(Icons.Default.Description, "Apply patch file", enabled = !busy) { patchPicker.launch(arrayOf("*/*")) }
+        SheetRow(Icons.Default.Delete, "Discard all changes", danger = true, enabled = dirty && !busy) { discarding = true }
+    }
+    if (discarding) ConfirmDialog(
+        "Discard all changes?", "Uncommitted work in ${k.paths.size} ${if (k.paths.size == 1) "file" else "files"} is lost.", "Discard",
+        { vm.op(e.id, "Discard") { r, _, _ -> GitActions.discard(r, k.paths) }; set(null) },
+        { discarding = false },
+    )
+}

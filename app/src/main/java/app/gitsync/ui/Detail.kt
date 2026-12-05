@@ -1,8 +1,5 @@
 package app.gitsync.ui
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
@@ -23,12 +20,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import app.gitsync.data.*
 import app.gitsync.git.isImage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (SheetKind) -> Unit) {
     val p = pal()
@@ -96,26 +99,90 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
                 val shown = s.commit
                 when {
                     shown != null -> CommitDetailView(vm, shown) { openSheet(SheetKind.Commit(e.id, shown.commit.sha)) }
-                    s.tab == 0 -> FilesTab(vm, e, st, s, busy, openSheet)
+                    s.tab == 0 -> FilesTab(vm, e, st, s, openSheet)
                     s.tab == 1 -> CommitsTab(vm, s)
                     s.tab == 2 -> ChangesTab(vm, e, s, busy, openSheet)
                     else -> ConsoleTab(vm, s, busy)
                 }
             }
         }
+        // the console has its own input at the bottom, and the keyboard needs the room
+        AnimatedVisibility(commit == null && d.tab != 3 && !WindowInsets.isImeVisible) {
+            Dock(
+                st, busy,
+                onFetch = { vm.fetch(e.id) },
+                onPull = { vm.pull(e.id) }, onPullOptions = { openSheet(SheetKind.Pull(e.id)) },
+                onPush = { vm.push(e.id, false) }, onPushOptions = { openSheet(SheetKind.Push(e.id)) },
+            )
+        }
     }
     FileTreeDrawer(vm, e, d.sub, treeState, tree) { tree = false }
+    }
+}
+
+// ---------------- Dock ----------------
+
+@Composable
+private fun Dock(
+    st: RepoStatus, busy: Boolean,
+    onFetch: () -> Unit,
+    onPull: () -> Unit, onPullOptions: () -> Unit,
+    onPush: () -> Unit, onPushOptions: () -> Unit,
+) {
+    val p = pal()
+    // highlight whichever action the branch is waiting for
+    val pushFirst = st.ahead > 0 && st.behind == 0
+    Column(Modifier.fillMaxWidth().background(p.bgSurface)) {
+        HorizontalDivider(color = p.border)
+        Row(
+            Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DockButton("Fetch", Icons.Default.Sync, !busy, Modifier.weight(1f), onClick = onFetch)
+            DockButton("Pull", Icons.Default.CloudDownload, !busy, Modifier.weight(1.3f), !pushFirst, st.behind, onPull, onPullOptions)
+            DockButton("Push", Icons.Default.CloudUpload, !busy, Modifier.weight(1.3f), pushFirst, st.ahead, onPush, onPushOptions)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DockButton(
+    label: String, icon: ImageVector, enabled: Boolean, modifier: Modifier,
+    filled: Boolean = false, count: Int = 0,
+    onClick: () -> Unit, onLongClick: (() -> Unit)? = null,
+) {
+    val p = pal()
+    val haptics = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(10.dp)
+    val fg = if (filled) Color.White else p.text
+    Row(
+        modifier.height(46.dp).alpha(if (enabled) 1f else 0.45f).clip(shape)
+            .background(if (filled) p.accent else p.bgRaised)
+            .border(1.dp, if (filled) p.accent else p.border, shape)
+            .combinedClickable(
+                enabled = enabled,
+                onClick = onClick,
+                onLongClick = onLongClick?.let { open -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); open() } },
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(icon, null, Modifier.size(18.dp), tint = fg)
+        Txt(label, 13, FontWeight.SemiBold, fg, maxLines = 1)
+        if (count > 0) Box(
+            Modifier.clip(RoundedCornerShape(9.dp)).background(if (filled) Color.White else p.accent)
+                .padding(horizontal = 6.dp, vertical = 1.dp)
+        ) { Txt("$count", 11, FontWeight.Bold, if (filled) p.accent else Color.White) }
     }
 }
 
 // ---------------- Files ----------------
 
 @Composable
-private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailState, busy: Boolean, openSheet: (SheetKind) -> Unit) {
+private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailState, openSheet: (SheetKind) -> Unit) {
     val p = pal()
     var pushOpen by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? -> if (uri != null) vm.copyIn(uri) }
     val latest = d.commits.firstOrNull()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -169,19 +236,7 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                     Txt(e.branch, 13, mono = true, maxLines = 1, modifier = Modifier.weight(1f))
                     Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp), tint = p.muted)
                 }
-                Box {
-                    ActionBtn("", Icons.Default.Add) { menu = true }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text("New file") }, leadingIcon = { Icon(Icons.Default.NoteAdd, null) },
-                            onClick = { menu = false; openSheet(SheetKind.NewItem(false)) })
-                        DropdownMenuItem(text = { Text("Upload file") }, leadingIcon = { Icon(Icons.Default.FileUpload, null) },
-                            onClick = { menu = false; picker.launch("*/*") })
-                        DropdownMenuItem(text = { Text("New directory") }, leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) },
-                            onClick = { menu = false; openSheet(SheetKind.NewItem(true)) })
-                    }
-                }
-                ActionBtn(if (st.behind > 0) "Pull ${st.behind}" else "Pull", Icons.Default.CloudDownload, filled = true, enabled = !busy) { vm.pull(e.id) }
-                ActionBtn(if (st.ahead > 0) "Push ${st.ahead}" else "Push", Icons.Default.CloudUpload, enabled = !busy) { vm.push(e.id, false) }
+                ActionBtn("", Icons.Default.Add) { openSheet(SheetKind.Add) }
             }
         }
         // diverged / behind banner

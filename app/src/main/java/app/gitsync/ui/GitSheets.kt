@@ -2,6 +2,7 @@ package app.gitsync.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -37,50 +38,74 @@ private fun <T> loaded(key: Any, block: () -> List<T>): List<T>? {
 @Composable
 fun BranchSheet(vm: AppViewModel, e: RepoEntry, onDismiss: () -> Unit) {
     val p = pal()
+    var query by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var expanded by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf<Ask?>(null) }
     val list = loaded(e.id) { GitOps.branches(e) }
+    val found = list.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
 
-    BottomSheet(onDismiss) {
-        Txt("Branches", 20, FontWeight.Bold)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Field(name, { name = it }, "New branch", Modifier.weight(1f), mono = true)
-            ActionBtn("Create", filled = true, enabled = name.isNotBlank()) {
-                val n = name.trim()
-                vm.op(e.id, "Branch") { r, _, _ -> GitActions.createBranch(r, n) }
-                onDismiss()
+    BottomSheet(
+        onDismiss,
+        // a fixed height keeps the search field still while results change
+        tall = (list?.size ?: 0) > 6,
+        header = {
+            Txt("Branches", 20, FontWeight.Bold)
+            Field(query, { query = it }, "Search branches")
+        },
+        footer = {
+            if (creating) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(name, { name = it }, "Branch name", Modifier.weight(1f), mono = true)
+                ActionBtn("Create", filled = true, enabled = name.isNotBlank()) {
+                    val n = name.trim()
+                    vm.op(e.id, "Branch") { r, _, _ -> GitActions.createBranch(r, n) }
+                    onDismiss()
+                }
+            } else ActionBtn("New branch", Icons.Default.Add, filled = true, modifier = Modifier.fillMaxWidth()) {
+                name = query.trim(); creating = true
             }
-        }
+        },
+    ) {
         if (list == null) Txt("Loading…", 13, color = p.muted)
-        else list.forEach { (branch, local) ->
-            val current = branch == e.branch
-            var menu by remember(branch) { mutableStateOf(false) }
-            Row(
-                Modifier.fillMaxWidth().clickable { if (!current) vm.checkout(e.id, branch); onDismiss() },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(Icons.Default.CallSplit, null, Modifier.size(16.dp), tint = p.muted)
-                Txt(branch, 14, mono = true, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
-                if (!local) Txt("remote", 11, color = p.muted)
-                if (current) Icon(Icons.Default.Check, null, Modifier.padding(end = 14.dp).size(16.dp), tint = p.accent)
-                else Box {
-                    IconBtn(Icons.Default.MoreVert) { menu = true }
-                    DropdownMenu(menu, { menu = false }) {
-                        val rev = if (local) branch else "origin/$branch"
-                        DropdownMenuItem(text = { Text("Merge into ${e.branch}") }, onClick = {
-                            menu = false; vm.op(e.id, "Merge") { r, _, who -> GitActions.merge(r, rev, who) }; onDismiss()
-                        })
-                        DropdownMenuItem(text = { Text("Rebase ${e.branch} onto this") }, onClick = {
-                            menu = false; vm.op(e.id, "Rebase") { r, _, who -> GitActions.rebase(r, rev, who) }; onDismiss()
-                        })
-                        DropdownMenuItem(text = { Text(if (local) "Delete" else "Delete on remote", color = p.danger) }, onClick = {
-                            menu = false
-                            ask = if (local) Ask("Delete $branch?", "Commits only on this branch are lost.", "Delete") {
-                                vm.op(e.id, "Branch") { r, _, _ -> GitActions.deleteBranch(r, branch, true) }; onDismiss()
-                            } else Ask("Delete origin/$branch?", "This removes it for everyone.", "Delete") {
-                                vm.op(e.id, "Branch") { r, t, _ -> GitActions.deleteRemoteBranch(r, t, branch) }; onDismiss()
+        else if (found.isEmpty()) Txt("No matching branches", 13, color = p.muted)
+        listOf(true to "LOCAL", false to "REMOTE").forEach { (local, label) ->
+            val group = found.filter { it.local == local }
+            if (group.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Txt(label, 11, FontWeight.SemiBold, p.muted, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
+                group.forEach { b ->
+                    val current = local && b.name == e.branch
+                    val open = expanded == b.name
+                    val rev = if (local) b.name else "origin/${b.name}"
+                    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SheetRow(
+                            Icons.Default.CallSplit, b.name,
+                            sub = if (current) "Current · ${ago(b.time)}" else ago(b.time),
+                            selected = current, mono = true,
+                            trailing = {
+                                if (current) Icon(Icons.Default.Check, null, Modifier.padding(horizontal = 13.dp).size(18.dp), tint = p.accent)
+                                else IconBtn(if (open) Icons.Default.KeyboardArrowUp else Icons.Default.MoreVert) {
+                                    expanded = if (open) null else b.name
+                                }
+                            },
+                        ) { if (!current) vm.checkout(e.id, b.name); onDismiss() }
+                        if (open && !current) Column(
+                            Modifier.padding(start = 56.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ActionBtn("Merge into ${e.branch}", Icons.Default.CallMerge, modifier = Modifier.fillMaxWidth()) {
+                                vm.op(e.id, "Merge") { r, _, who -> GitActions.merge(r, rev, who) }; onDismiss()
                             }
-                        })
+                            ActionBtn("Rebase ${e.branch} onto this", Icons.Default.LowPriority, modifier = Modifier.fillMaxWidth()) {
+                                vm.op(e.id, "Rebase") { r, _, who -> GitActions.rebase(r, rev, who) }; onDismiss()
+                            }
+                            ActionBtn(if (local) "Delete" else "Delete on remote", Icons.Default.Delete, color = p.danger, modifier = Modifier.fillMaxWidth()) {
+                                ask = if (local) Ask("Delete ${b.name}?", "Commits only on this branch are lost.", "Delete") {
+                                    vm.op(e.id, "Branch") { r, _, _ -> GitActions.deleteBranch(r, b.name, true) }; onDismiss()
+                                } else Ask("Delete origin/${b.name}?", "This removes it for everyone.", "Delete") {
+                                    vm.op(e.id, "Branch") { r, t, _ -> GitActions.deleteRemoteBranch(r, t, b.name) }; onDismiss()
+                                }
+                            }
+                        }
                     }
                 }
             }

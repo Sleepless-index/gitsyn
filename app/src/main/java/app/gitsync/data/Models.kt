@@ -24,6 +24,8 @@ data class RepoStatus(
     val lastCommit: Long = 0L,
 )
 
+data class BranchItem(val name: String, val local: Boolean, val time: Long)
+
 /** kind: added | modified | deleted | untracked | conflict */
 data class ChangeItem(val path: String, val kind: String)
 

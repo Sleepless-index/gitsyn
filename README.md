@@ -10,6 +10,7 @@ Android git client (Kotlin, Jetpack Compose, JGit). UI ported from the GitLab-st
 - Branches, merge, rebase, stash, reset, revert, cherry-pick, tags, conflicts, patches (apply / am / export)
 - Git console and a searchable file tree
 - README rendering (Markdown + HTML), commit author avatars
+- Fetch / Pull / Push dock (long-press Pull or Push for more), searchable branch sheet
 - Pull, push, force push (hold to confirm), commit all, branch switch
 - Files / Commits / Changes tabs, commit diffs, working-tree diffs
 - Background auto sync via WorkManager (commit -> pull -> push)
