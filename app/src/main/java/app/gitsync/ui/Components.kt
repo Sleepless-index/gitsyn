@@ -1,7 +1,6 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
-
 package app.gitsync.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -20,6 +19,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -149,24 +150,44 @@ fun Field(
 }
 
 @Composable
-fun SwitchRow(title: String, sub: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val p = pal()
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Txt(title, 14, FontWeight.Medium)
-            if (sub != null) Txt(sub, 12, color = p.muted)
-        }
+        Txt(title, 14, FontWeight.Medium, modifier = Modifier.weight(1f))
         Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = p.accent, checkedThumbColor = Color.White))
     }
 }
 
+/**
+ * Drawn inside the activity window on purpose. Material's ModalBottomSheet opens its own window whose
+ * back callback outranks the keyboard, so a back swipe closed the whole sheet instead of the keyboard.
+ * There is also no drag-to-dismiss, so swipes inside the sheet only scroll it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val p = pal()
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.bgSurface, contentColor = p.text) {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeOpen = WindowInsets.isImeVisible
+    val back = {
+        if (imeOpen) {
+            keyboard?.hide(); focus.clearFocus()
+        } else onDismiss()
+    }
+    BackHandler(onBack = back)
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+                .clickable(interactionSource = null, indication = null, onClick = back)
+        )
         Column(
-            Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)
-                .navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().statusBarsPadding().padding(top = 24.dp)
+                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.bgSurface)
+                .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
+                .imePadding().navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
         )
     }
@@ -214,7 +235,8 @@ fun ago(t: Long): String {
         s < 3600 -> "${s / 60}m ago"
         s < 86400 -> "${s / 3600}h ago"
         s < 86400L * 60 -> "${s / 86400}d ago"
-        else -> "${s / (86400L * 30)}mo ago"
+        s < 86400L * 365 -> "${s / (86400L * 30)}mo ago"
+        else -> "${s / (86400L * 365)}y ago"
     }
 }
 

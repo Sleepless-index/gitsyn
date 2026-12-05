@@ -1,10 +1,5 @@
 package app.gitsync.ui
 
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
@@ -24,9 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.gitsync.data.CloneProgress
 import app.gitsync.data.RepoState
 import app.gitsync.data.RepoStatus
 import android.widget.Toast
@@ -163,20 +157,10 @@ fun ReposScreen(vm: AppViewModel, ui: UiState, onAdd: () -> Unit) {
             }
         }
         if (searching) item { Field(q, { q = it }, "Search projects") }
-        if (ui.cloning) item {
-            GCard(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = p.accent)
-                    Spacer(Modifier.width(12.dp))
-                    Txt("Cloning…", 14, FontWeight.Medium)
-                }
-            }
-        }
-        if (list.isEmpty() && !ui.cloning) item {
+        ui.cloning?.let { c -> item { CloneCard(c) } }
+        if (list.isEmpty() && ui.cloning == null) item {
             Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Txt("No projects yet", 16, FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                Txt("Tap + to clone a repository or add a local folder.", 13, color = p.muted)
             }
         }
         items(list, key = { it.id }) { r ->
@@ -190,12 +174,39 @@ fun ReposScreen(vm: AppViewModel, ui: UiState, onAdd: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BranchChip(r.branch)
                         Txt(statusSummary(st), 12, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f))
-                        Txt(ago(r.lastSynced), 12, color = p.muted)
+                        if (st.lastCommit > 0) Txt(ago(st.lastCommit), 12, color = p.muted)
                         if (r.id in ui.busy) CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = p.accent)
                         else Dot(stateColor(st.state, p))
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CloneCard(c: CloneProgress) {
+    val p = pal()
+    GCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Txt("Cloning ${c.name}", 15, FontWeight.SemiBold, maxLines = 1)
+            Txt(c.path, 11, color = p.muted, mono = true, maxLines = 2)
+            c.finished.takeLast(4).forEach { Txt("✓ $it", 11, color = p.muted, mono = true, maxLines = 1) }
+            val fraction = if (c.total > 0) (c.done.toFloat() / c.total).coerceIn(0f, 1f) else null
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Txt(c.stage, 13, FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
+                Txt(
+                    when {
+                        fraction != null -> "${c.done}/${c.total} · ${(fraction * 100).toInt()}%"
+                        c.done > 0 -> "${c.done}"
+                        else -> ""
+                    },
+                    12, color = p.muted, mono = true,
+                )
+            }
+            val bar = Modifier.fillMaxWidth()
+            if (fraction != null) LinearProgressIndicator(progress = { fraction }, modifier = bar, color = p.accent, trackColor = p.bgRaised)
+            else LinearProgressIndicator(modifier = bar, color = p.accent, trackColor = p.bgRaised)
         }
     }
 }
@@ -217,7 +228,7 @@ fun ActivityScreen(vm: AppViewModel, ui: UiState) {
             }
         }
         if (ui.log.isEmpty()) item {
-            Txt("Nothing yet. Pull, push or sync a repo and it will show up here.", 13, color = p.muted, modifier = Modifier.padding(16.dp))
+            Txt("Nothing yet", 13, color = p.muted, modifier = Modifier.padding(16.dp))
         }
         items(ui.log) { l ->
             GCard(Modifier.fillMaxWidth()) {
@@ -240,10 +251,7 @@ fun ActivityScreen(vm: AppViewModel, ui: UiState) {
 fun SettingsScreen(vm: AppViewModel, ui: UiState) {
     val p = pal()
     val pr = ui.prefs
-    val ctx = LocalContext.current
-    fun hasAllFiles() = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
-    var allFiles by remember { mutableStateOf(hasAllFiles()) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allFiles = hasAllFiles() }
+    val storage = rememberStorageAccess()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ScreenHeader("Settings")
@@ -251,15 +259,14 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Txt("Background sync", 15, FontWeight.SemiBold)
-                SwitchRow("Auto sync", "Commit, pull and push repos that have auto sync turned on", pr.autoSync) { vm.setPrefs(pr.copy(autoSync = it)) }
+                SwitchRow("Auto sync", pr.autoSync) { vm.setPrefs(pr.copy(autoSync = it)) }
                 Txt("Interval", 12, color = p.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(15, 30, 60, 180).forEach { m ->
                         Pill(if (m < 60) "${m}m" else "${m / 60}h", pr.intervalMin == m) { vm.setPrefs(pr.copy(intervalMin = m)) }
                     }
                 }
-                SwitchRow("Wi-Fi only", "Skip sync on mobile data", pr.wifiOnly) { vm.setPrefs(pr.copy(wifiOnly = it)) }
-                Txt("Android runs background work at its own pace, so the interval is a minimum of 15 minutes and not exact.", 11, color = p.muted)
+                SwitchRow("Wi-Fi only", pr.wifiOnly) { vm.setPrefs(pr.copy(wifiOnly = it)) }
             }
         }
 
@@ -285,25 +292,15 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Txt("Storage access", 15, FontWeight.SemiBold)
-                Txt(
-                    if (allFiles) "All files access is on. Repos can live anywhere, e.g. /storage/emulated/0/."
-                    else "Repos default to the app's own folder. Turn on All files access to clone into shared storage (for Termux, Obsidian, etc).",
-                    12, color = p.muted,
-                )
-                if (!allFiles && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    ActionBtn("Grant access", Icons.Default.Lock, filled = true) {
-                        ctx.startActivity(
-                            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}"))
-                        )
-                    }
-                }
+                if (storage.granted) Txt("Granted", 13, color = p.ok)
+                else ActionBtn("Grant access", Icons.Default.Lock, filled = true) { storage.request() }
             }
         }
 
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Txt("About", 15, FontWeight.SemiBold)
-                Txt("Gitsync 0.1.0 · HTTPS + access token auth", 12, color = p.muted)
+                Txt("Gitsync 0.2.0", 12, color = p.muted)
             }
         }
         Spacer(Modifier.height(8.dp))

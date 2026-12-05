@@ -9,13 +9,19 @@ import org.eclipse.jgit.api.errors.NoHeadException
 import org.eclipse.jgit.diff.DiffEntry
 import org.eclipse.jgit.diff.DiffFormatter
 import org.eclipse.jgit.lib.BranchTrackingStatus
+import org.eclipse.jgit.lib.FileMode
+import org.eclipse.jgit.lib.ObjectId
+import org.eclipse.jgit.lib.ProgressMonitor
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.revwalk.RevCommit
+import org.eclipse.jgit.revwalk.RevSort
+import org.eclipse.jgit.revwalk.RevTree
 import org.eclipse.jgit.revwalk.RevWalk
 import org.eclipse.jgit.transport.RefSpec
 import org.eclipse.jgit.transport.RemoteRefUpdate
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
+import org.eclipse.jgit.treewalk.TreeWalk
 import org.eclipse.jgit.treewalk.filter.PathFilter
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -34,7 +40,7 @@ object GitOps {
 
     private fun toItem(c: RevCommit) = CommitItem(
         sha = c.name, shortSha = c.name.take(8), message = c.shortMessage,
-        author = c.authorIdent.name, time = c.commitTime * 1000L,
+        author = c.authorIdent.name, time = c.commitTime * 1000L, email = c.authorIdent.emailAddress,
     )
 
     fun isAuthError(t: Throwable): Boolean {
@@ -49,11 +55,12 @@ object GitOps {
 
     // ---------- clone / open ----------
 
-    fun clone(url: String, dir: File, user: String, token: String): String {
+    fun clone(url: String, dir: File, user: String, token: String, monitor: ProgressMonitor): String {
         if (dir.exists() && !dir.listFiles().isNullOrEmpty()) error("Folder is not empty: ${dir.path}")
         dir.mkdirs()
         Git.cloneRepository().setURI(url).setDirectory(dir)
-            .setCredentialsProvider(creds(user, token)).call().use { return it.repository.branch ?: "main" }
+            .setCredentialsProvider(creds(user, token))
+            .setProgressMonitor(monitor).call().use { return it.repository.branch ?: "main" }
     }
 
     /** For "add existing folder": returns (branch, remoteUrl). */
@@ -82,8 +89,13 @@ object GitOps {
             behind > 0 -> RepoState.BEHIND
             else -> RepoState.OK
         }
-        RepoStatus(state, ahead, behind, changes, conflicts)
+        RepoStatus(state, ahead, behind, changes, conflicts, lastCommit = headTime(g.repository))
     }
+
+    private fun headTime(repo: Repository): Long = runCatching {
+        val head = repo.resolve("HEAD") ?: return@runCatching 0L
+        RevWalk(repo).use { it.parseCommit(head).commitTime * 1000L }
+    }.getOrDefault(0L)
 
     fun changes(e: RepoEntry): List<ChangeItem> = open(e).use { g ->
         val st = g.status().call()
@@ -239,14 +251,62 @@ object GitOps {
         val dir = if (sub.isEmpty()) File(e.path) else File(e.path, sub)
         return dir.listFiles().orEmpty()
             .filter { it.name != ".git" }
-            .map { FileItem(it.name, it.isDirectory, it.lastModified()) }
+            .map { FileItem(it.name, it.isDirectory) }
             .sortedWith(compareBy({ !it.isDir }, { it.name.lowercase() }))
+    }
+
+    /**
+     * Time of the last commit that touched each entry of [sub]. Filesystem mtimes only say when
+     * the file was written by clone/checkout, so history is the source of truth.
+     */
+    fun fileTimes(e: RepoEntry, sub: String): Map<String, Long> = open(e).use { g ->
+        val repo = g.repository
+        val head = repo.resolve("HEAD") ?: return@use emptyMap<String, Long>()
+
+        fun dirId(tree: RevTree): ObjectId? {
+            if (sub.isEmpty()) return tree.id
+            return TreeWalk.forPath(repo, sub, tree)?.use { if (it.getFileMode(0) == FileMode.TREE) it.getObjectId(0) else null }
+        }
+
+        fun entries(id: ObjectId?): Map<String, ObjectId> {
+            if (id == null) return emptyMap()
+            val out = HashMap<String, ObjectId>()
+            TreeWalk(repo).use { tw ->
+                tw.addTree(id)
+                while (tw.next()) out[tw.nameString] = tw.getObjectId(0)
+            }
+            return out
+        }
+
+        val times = HashMap<String, Long>()
+        RevWalk(repo).use { walk ->
+            RevWalk(repo).use { parents ->
+                walk.isRetainBody = false
+                parents.isRetainBody = false
+                val start = walk.parseCommit(head)
+                val remaining = entries(dirId(start.tree)).keys.toHashSet()
+                walk.sort(RevSort.COMMIT_TIME_DESC)
+                walk.markStart(start)
+                for (c in walk) {
+                    if (remaining.isEmpty()) break
+                    val cur = dirId(c.tree) ?: continue
+                    val before = c.parents.map { dirId(parents.parseCommit(it.id).tree) }
+                    if (before.any { it == cur }) continue
+                    val now = entries(cur)
+                    val old = before.map { entries(it) }
+                    val changed = remaining.filter { n -> now[n] != null && old.all { it[n] != now[n] } }
+                    changed.forEach { times[it] = c.commitTime * 1000L }
+                    remaining.removeAll(changed.toSet())
+                }
+            }
+        }
+        times
     }
 
     fun readme(e: RepoEntry, sub: String): String? {
         val dir = if (sub.isEmpty()) File(e.path) else File(e.path, sub)
         val f = dir.listFiles().orEmpty().firstOrNull { it.isFile && it.name.equals("readme.md", ignoreCase = true) } ?: return null
-        return runCatching { f.readText().take(4000) }.getOrNull()
+        return runCatching { f.readText().take(200_000) }.getOrNull()
     }
 
     fun meta(e: RepoEntry): RepoMeta = open(e).use { g ->

@@ -21,6 +21,7 @@ data class RepoStatus(
     val changes: Int = 0,
     val conflicts: List<String> = emptyList(),
     val message: String? = null,
+    val lastCommit: Long = 0L,
 )
 
 /** kind: added | modified | deleted | untracked | conflict */
@@ -32,9 +33,19 @@ data class CommitItem(
     val message: String,
     val author: String,
     val time: Long,
+    val email: String = "",
 )
 
-data class FileItem(val name: String, val isDir: Boolean, val modified: Long)
+data class FileItem(val name: String, val isDir: Boolean)
+
+data class CloneProgress(
+    val name: String,
+    val path: String,
+    val stage: String = "Connecting",
+    val done: Int = 0,
+    val total: Int = 0,
+    val finished: List<String> = emptyList(),
+)
 
 data class FileDiff(val path: String, val added: Int, val removed: Int, val lines: List<String>)
 

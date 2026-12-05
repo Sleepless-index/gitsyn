@@ -46,10 +46,7 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
                     if (commit != null) "Commit ${commit.commit.shortSha}" else "${e.owner.ifBlank { "local" }}/${e.name}",
                     16, FontWeight.Bold, maxLines = 1,
                 )
-                Txt(
-                    if (commit != null) "authored by ${commit.commit.author}" else e.branch,
-                    12, color = p.muted, mono = commit == null, maxLines = 1,
-                )
+                if (commit == null) Txt(e.branch, 12, color = p.muted, mono = true, maxLines = 1)
             }
             if (busy) {
                 Box(Modifier.size(44.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent) }
@@ -74,17 +71,11 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
                 }
             }
             HorizontalDivider(color = p.border)
-        } else {
-            Txt(
-                "${e.name} / Commits / ${commit.commit.shortSha}", 12, color = p.muted, mono = true, maxLines = 1,
-                modifier = Modifier.fillMaxWidth().background(p.bgSurface).padding(horizontal = 14.dp, vertical = 10.dp),
-            )
-            HorizontalDivider(color = p.border)
         }
 
         Box(Modifier.weight(1f)) {
             when {
-                commit != null -> CommitDetailView(commit)
+                commit != null -> CommitDetailView(vm, commit)
                 d.tab == 0 -> FilesTab(vm, e, st, d, busy, openSheet)
                 d.tab == 1 -> CommitsTab(vm, d)
                 else -> ChangesTab(vm, e, d, busy)
@@ -121,8 +112,6 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                         Stat(Icons.Default.Info, d.meta?.tags?.toString() ?: "–", "Tags")
                     }
                     Stat(Icons.Default.Storage, d.meta?.let { fmtSize(it.sizeBytes) } ?: "–", "Project storage")
-                    if (e.remoteUrl.isNotBlank()) Txt(e.remoteUrl, 11, color = p.muted, mono = true, maxLines = 1)
-                    Txt(e.path, 11, color = p.muted, mono = true, maxLines = 1)
                 }
             }
         }
@@ -131,9 +120,7 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
             GCard(Modifier.fillMaxWidth(), onClick = { pushOpen = !pushOpen }) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(22.dp).clip(RoundedCornerShape(11.dp)).background(p.accent), Alignment.Center) {
-                            Txt(latest.author.take(1).uppercase(), 11, FontWeight.Bold, Color.White)
-                        }
+                        Avatar(vm, latest, 24)
                         Txt(latest.shortSha, 12, FontWeight.SemiBold, p.accent, mono = true)
                         Txt(ago(latest.time), 12, color = p.muted, modifier = Modifier.weight(1f))
                         Icon(if (pushOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = p.muted)
@@ -180,7 +167,7 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                     Icon(Icons.Default.Warning, null, Modifier.size(18.dp), tint = p.danger)
                     Column(Modifier.weight(1f)) {
                         Txt("Diverged from origin", 13, FontWeight.SemiBold)
-                        Txt("${st.ahead} ahead, ${st.behind} behind. Pull to merge, or force push to overwrite the remote.", 12, color = p.muted)
+                        Txt("${st.ahead} ahead, ${st.behind} behind", 12, color = p.muted)
                     }
                     ActionBtn("Force…", color = p.danger) { openSheet(SheetKind.Force(e.id)) }
                 }
@@ -190,10 +177,7 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
             GCard(Modifier.fillMaxWidth(), onClick = { openSheet(SheetKind.Settings(e.id)) }) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Default.Lock, null, Modifier.size(18.dp), tint = p.warn)
-                    Column(Modifier.weight(1f)) {
-                        Txt("Authentication failed", 13, FontWeight.SemiBold)
-                        Txt("Tap to update your username or access token.", 12, color = p.muted)
-                    }
+                    Txt("Authentication failed", 13, FontWeight.SemiBold)
                 }
             }
         }
@@ -224,7 +208,7 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                         Icon(if (f.isDir) Icons.Default.Folder else Icons.Default.Description, null, Modifier.size(18.dp), tint = if (f.isDir) p.accent else p.muted)
                         Spacer(Modifier.width(10.dp))
                         Txt(f.name, 14, maxLines = 1, modifier = Modifier.weight(1f))
-                        Txt(ago(f.modified), 11, color = p.muted)
+                        d.fileTimes?.let { times -> Txt(times[f.name]?.let { ago(it) } ?: "uncommitted", 11, color = p.muted) }
                     }
                 }
             }
@@ -237,12 +221,7 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                         Icon(Icons.Default.Description, null, Modifier.size(14.dp), tint = p.muted)
                         Txt("README.md", 12, FontWeight.SemiBold, p.muted)
                     }
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        md.lines().filter { it.isNotBlank() && !it.trim().startsWith("```") }.take(14).forEach { line ->
-                            if (line.startsWith("#")) Txt(line.trimStart('#').trim(), 16, FontWeight.Bold)
-                            else Txt(line.trim(), 13, color = p.muted)
-                        }
-                    }
+                    ReadmeView(md, e.path, d.sub)
                 }
             }
         }
@@ -282,6 +261,7 @@ private fun CommitsTab(vm: AppViewModel, d: DetailState) {
             item(key = c.sha) {
                 GCard(Modifier.fillMaxWidth(), onClick = { vm.openCommit(c.sha) }) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Avatar(vm, c, 32)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Txt(c.message, 14, FontWeight.SemiBold, maxLines = 2)
                             Txt("${c.author} authored ${ago(c.time)}", 12, color = p.muted, maxLines = 1)
@@ -306,7 +286,6 @@ private fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boo
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (d.changes.isEmpty()) {
                         Txt("Working tree clean", 14, FontWeight.SemiBold)
-                        Txt("Edit files in this folder, or add some from the Files tab, and they'll show up here.", 12, color = p.muted)
                     } else {
                         Txt("${d.changes.size} changed ${if (d.changes.size == 1) "file" else "files"}", 14, FontWeight.SemiBold)
                         Field(msg, { msg = it }, "Commit message")
@@ -345,7 +324,7 @@ private fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boo
 // ---------------- Commit detail ----------------
 
 @Composable
-private fun CommitDetailView(cd: CommitDetail) {
+private fun CommitDetailView(vm: AppViewModel, cd: CommitDetail) {
     val p = pal()
     val add = cd.files.sumOf { it.added }
     val del = cd.files.sumOf { it.removed }
@@ -354,7 +333,10 @@ private fun CommitDetailView(cd: CommitDetail) {
             GCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Txt(cd.commit.message, 16, FontWeight.SemiBold)
-                    Txt("${cd.commit.author} authored ${ago(cd.commit.time)}", 12, color = p.muted)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Avatar(vm, cd.commit, 24)
+                        Txt("${cd.commit.author} authored ${ago(cd.commit.time)}", 12, color = p.muted)
+                    }
                     Txt(cd.commit.sha, 11, color = p.muted, mono = true)
                 }
             }

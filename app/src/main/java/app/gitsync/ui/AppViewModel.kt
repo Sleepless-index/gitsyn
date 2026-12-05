@@ -1,11 +1,13 @@
 package app.gitsync.ui
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.gitsync.data.*
+import app.gitsync.git.Avatars
 import app.gitsync.git.GitOps
 import app.gitsync.work.Scheduler
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +16,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.eclipse.jgit.lib.ProgressMonitor
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -24,7 +28,7 @@ data class UiState(
     val busy: Set<String> = emptySet(),
     val prefs: Prefs = Prefs(),
     val log: List<LogEntry> = emptyList(),
-    val cloning: Boolean = false,
+    val cloning: CloneProgress? = null,
     val toast: String? = null,
 )
 
@@ -33,6 +37,7 @@ data class DetailState(
     val tab: Int = 0, // 0 files, 1 commits, 2 changes
     val sub: String = "",
     val files: List<FileItem> = emptyList(),
+    val fileTimes: Map<String, Long>? = null,
     val readme: String? = null,
     val meta: RepoMeta? = null,
     val commits: List<CommitItem> = emptyList(),
@@ -85,9 +90,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(statuses = it.statuses + (e.id to s)) }
     }
 
-    fun defaultBase(): String {
-        val app = getApplication<Application>()
-        return File(app.getExternalFilesDir(null) ?: app.filesDir, "repos").path
+    suspend fun avatar(commit: CommitItem): Bitmap? {
+        val e = _d.value.repoId?.let { repo(it) } ?: return null
+        return withContext(Dispatchers.IO) {
+            Avatars.load(e.remoteUrl, runCatching { store.token(e.id) }.getOrDefault(""), commit.sha, commit.email)
+        }
     }
 
     // ---------- list-level actions ----------
@@ -169,16 +176,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- clone / add / remove / settings ----------
 
+    private fun cloneMonitor() = object : ProgressMonitor {
+        private var done = 0
+        private var lastEmit = 0L
+
+        private fun emit(force: Boolean, f: (CloneProgress) -> CloneProgress) {
+            val now = System.currentTimeMillis()
+            if (!force && now - lastEmit < 100) return
+            lastEmit = now
+            _ui.update { s -> s.copy(cloning = s.cloning?.let(f)) }
+        }
+
+        override fun start(totalTasks: Int) {}
+
+        override fun beginTask(title: String, totalWork: Int) {
+            done = 0
+            val total = if (totalWork == ProgressMonitor.UNKNOWN) 0 else totalWork
+            emit(true) { it.copy(stage = title, done = 0, total = total) }
+        }
+
+        override fun update(completed: Int) {
+            done += completed
+            emit(false) { it.copy(done = done) }
+        }
+
+        override fun endTask() {
+            emit(true) {
+                val line = "${it.stage} (${if (it.total > 0) it.total else done})"
+                it.copy(done = if (it.total > 0) it.total else done, finished = it.finished + line)
+            }
+        }
+
+        override fun isCancelled() = false
+    }
+
     fun clone(url: String, name: String, path: String, user: String, token: String) {
         if (url.isBlank()) { toast("Enter a repository URL"); return }
-        _ui.update { it.copy(cloning = true) }
+        if (_ui.value.cloning != null) { toast("A clone is already running"); return }
+        val (owner, n) = parseUrl(url)
+        val nm = name.ifBlank { n }
+        _ui.update { it.copy(cloning = CloneProgress(nm, path)) }
         viewModelScope.launch(Dispatchers.IO) {
             val dir = File(path)
             val existed = dir.exists()
-            val (owner, n) = parseUrl(url)
-            val nm = name.ifBlank { n }
+            val wasEmpty = existed && dir.list()?.isEmpty() == true
             try {
-                val branch = GitOps.clone(url.trim(), dir, user, token)
+                val branch = GitOps.clone(url.trim(), dir, user, token, cloneMonitor())
                 val id = UUID.randomUUID().toString()
                 store.setToken(id, token)
                 val e = RepoEntry(id, nm, owner, path, url.trim(), branch, user, false, System.currentTimeMillis())
@@ -187,11 +230,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 log(nm, "Clone", true, "Cloned to $path")
                 toast("Cloned $nm")
             } catch (t: Throwable) {
+                // only remove what this clone created
                 if (!existed) dir.deleteRecursively()
+                else if (wasEmpty) dir.listFiles()?.forEach { it.deleteRecursively() }
                 log(nm, "Clone", false, t.message ?: "failed")
                 toast("Clone failed: ${t.message}")
             } finally {
-                _ui.update { it.copy(cloning = false) }
+                _ui.update { it.copy(cloning = null) }
             }
         }
     }
@@ -271,12 +316,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setTab(i: Int) = _d.update { it.copy(tab = i) }
 
     fun navigate(name: String) {
-        _d.update { it.copy(sub = if (it.sub.isEmpty()) name else it.sub + "/" + name) }
+        _d.update { it.copy(sub = if (it.sub.isEmpty()) name else it.sub + "/" + name, fileTimes = null) }
         reloadAsync()
     }
 
     fun up() {
-        _d.update { it.copy(sub = it.sub.substringBeforeLast('/', "")) }
+        _d.update { it.copy(sub = it.sub.substringBeforeLast('/', ""), fileTimes = null) }
         reloadAsync()
     }
 
@@ -293,7 +338,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun diffFor(path: String): List<String> {
         val e = _d.value.repoId?.let { repo(it) } ?: return emptyList()
-        return kotlinx.coroutines.withContext(Dispatchers.IO) { GitOps.workingDiff(e, path) }
+        return withContext(Dispatchers.IO) { GitOps.workingDiff(e, path) }
     }
 
     private fun reloadAsync() {
@@ -310,9 +355,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val changes = runCatching { GitOps.changes(e) }.getOrDefault(emptyList())
         val meta = if (withMeta) runCatching { GitOps.meta(e) }.getOrNull() else _d.value.meta
         _d.update {
-            if (it.repoId == id) it.copy(files = files, readme = readme, commits = commits, changes = changes, meta = meta, loading = false)
+            if (it.repoId == id && it.sub == sub) it.copy(files = files, readme = readme, commits = commits, changes = changes, meta = meta, loading = false)
             else it
         }
+        // walking history can take a while on big repos, so the listing is shown first
+        val times = runCatching { GitOps.fileTimes(e, sub) }.getOrDefault(emptyMap())
+        _d.update { if (it.repoId == id && it.sub == sub) it.copy(fileTimes = times) else it }
     }
 
     // ---------- working tree edits ----------
