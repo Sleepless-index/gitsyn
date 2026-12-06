@@ -135,6 +135,7 @@ private fun ChangeRow(
                     ActionBtn("Resolved", filled = true, enabled = !busy) { vm.op(e.id, "Resolve") { r, _, _ -> GitActions.markResolved(r, c.path) } }
                 } else {
                     if (c.kind != "deleted") ActionBtn("Open") { vm.openPath(c.path) }
+                    if (c.kind == "untracked") ActionBtn("Ignore") { vm.ignore(c.path) }
                     ActionBtn("Discard", color = p.danger, enabled = !busy && selectable) { onDiscard() }
                 }
             }

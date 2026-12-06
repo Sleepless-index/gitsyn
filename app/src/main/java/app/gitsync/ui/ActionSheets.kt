@@ -105,6 +105,7 @@ fun ChangesSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.Changes, busy: Boo
 /** The ⋮ on a file or folder in the Files tab. */
 @Composable
 fun FileActionsSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.FileActions, set: (SheetKind?) -> Unit) {
+    val ctx = LocalContext.current
     val name = k.path.substringAfterLast('/')
     var mode by remember { mutableStateOf("") } // "", rename, move
     var text by remember { mutableStateOf("") }
@@ -128,6 +129,8 @@ fun FileActionsSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.FileActions, s
                 if (!k.isDir) {
                     SheetRow(Icons.Default.Visibility, "Open") { vm.openPath(k.path); set(null) }
                     SheetRow(Icons.Default.Edit, "Edit") { vm.openPath(k.path, edit = true); set(null) }
+                    SheetRow(Icons.Default.OpenInNew, "Open with") { sendFile(ctx, java.io.File(e.path, k.path), false); set(null) }
+                    SheetRow(Icons.Default.Share, "Share") { sendFile(ctx, java.io.File(e.path, k.path), true); set(null) }
                 }
                 if (!k.isDir) {
                     SheetRow(Icons.Default.History, "History") { set(SheetKind.History(e.id, k.path)) }
@@ -143,4 +146,18 @@ fun FileActionsSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.FileActions, s
         "Delete $name?", if (k.isDir) "The folder and all its files are removed." else "The file is removed from the project folder.", "Delete",
         { vm.deleteItem(k.path); set(null) }, { deleting = false },
     )
+}
+
+/** Hands a file to another app, either to view it or to share it. */
+private fun sendFile(ctx: android.content.Context, f: java.io.File, share: Boolean) {
+    runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+        val ext = f.extension.lowercase()
+        val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+        val intent = if (share) android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setType(mime).putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        else android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, mime)
+        intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        ctx.startActivity(android.content.Intent.createChooser(intent, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { android.widget.Toast.makeText(ctx, "No app can open this file", android.widget.Toast.LENGTH_SHORT).show() }
 }

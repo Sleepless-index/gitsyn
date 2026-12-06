@@ -16,7 +16,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val p = store.prefs()
         for (e in store.repos().filter { it.autoSync }) {
             try {
-                val msg = GitOps.sync(e, store.token(e.id), e.nameFor(p), e.emailFor(p))
+                val msg = GitOps.sync(e, store.tokenFor(e), e.nameFor(p), e.emailFor(p))
                 store.updateRepo(e.id) { it.copy(lastSynced = System.currentTimeMillis()) }
                 store.addLog(LogEntry(System.currentTimeMillis(), e.name, "Auto sync", true, msg))
             } catch (t: Throwable) {

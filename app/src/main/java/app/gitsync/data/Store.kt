@@ -62,6 +62,24 @@ class Store(ctx: Context) {
     }
 
     // ---- secrets ----
+    // ---- hosting accounts ----
+    fun accounts(): List<app.gitsync.git.Account> = runCatching {
+        val arr = org.json.JSONArray(secure.getString("accounts", "[]"))
+        (0 until arr.length()).map { arr.getJSONObject(it) }.map { app.gitsync.git.Account(it.getString("host"), it.optString("user"), it.getString("token")) }
+    }.getOrDefault(emptyList())
+
+    fun saveAccounts(list: List<app.gitsync.git.Account>) {
+        val arr = org.json.JSONArray()
+        list.forEach { arr.put(org.json.JSONObject().put("host", it.host).put("user", it.user).put("token", it.token)) }
+        secure.edit().putString("accounts", arr.toString()).apply()
+    }
+
+    /** The project's own token, or the one of a signed-in account for the same host. */
+    fun tokenFor(e: RepoEntry): String = token(e.id).ifBlank {
+        val host = app.gitsync.git.Hosts.split(e.remoteUrl)?.first
+        accounts().firstOrNull { it.host == host }?.token.orEmpty()
+    }
+
     fun token(id: String): String = secure.getString("t_$id", "") ?: ""
     fun setToken(id: String, token: String) = secure.edit().putString("t_$id", token).apply()
     fun dropToken(id: String) = secure.edit().remove("t_$id").apply()

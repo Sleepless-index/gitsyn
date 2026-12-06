@@ -44,6 +44,7 @@ data class UiState(
     val log: List<LogEntry> = emptyList(),
     val cloneHidden: Boolean = false, // a clone is running behind a closed popup
     val sshPublicKey: String = "",
+    val accounts: List<app.gitsync.git.Account> = emptyList(),
     val sshBusy: Boolean = false,
     val toast: String? = null,
 )
@@ -101,7 +102,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshAll()
         viewModelScope.launch(Dispatchers.IO) {
             val key = runCatching { store.sshPublicKey() }.getOrDefault("")
-            _ui.update { it.copy(sshPublicKey = key) }
+            val acc = runCatching { store.accounts() }.getOrDefault(emptyList())
+            _ui.update { it.copy(sshPublicKey = key, accounts = acc) }
+        }
+    }
+
+    fun addAccount(host: String, user: String, token: String) {
+        val h = host.trim().lowercase().removePrefix("https://").removeSuffix("/")
+        val list = store.accounts().filter { it.host != h } + app.gitsync.git.Account(h, user.trim(), token.trim())
+        store.saveAccounts(list)
+        _ui.update { it.copy(accounts = list) }
+    }
+
+    fun removeAccount(host: String) {
+        val list = store.accounts().filter { it.host != host }
+        store.saveAccounts(list)
+        _ui.update { it.copy(accounts = list) }
+    }
+
+    suspend fun hostRepos(a: app.gitsync.git.Account) =
+        withContext(Dispatchers.IO) { runCatching { app.gitsync.git.Hosts.repos(a) } }
+
+    suspend fun hostIssues(e: RepoEntry, pulls: Boolean, open: Boolean) =
+        withContext(Dispatchers.IO) { runCatching { app.gitsync.git.Hosts.issues(e.remoteUrl, store.tokenFor(e), pulls, open) } }
+
+    fun createIssue(e: RepoEntry, title: String, text: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { app.gitsync.git.Hosts.createIssue(e.remoteUrl, store.tokenFor(e), title, text) }
+                .onSuccess { toast("Issue created") }
+                .onFailure { toast("Couldn't create issue: ${it.message}") }
+        }
+    }
+
+    /** Appends [path] to .gitignore. */
+    fun ignore(path: String) {
+        val e = _d.value.repoId?.let { repo(it) } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val f = File(e.path, ".gitignore")
+                val cur = if (f.exists()) f.readText() else ""
+                val line = "/" + path.trimEnd('/')
+                if (cur.lines().none { it.trim() == line }) f.writeText(cur + (if (cur.isEmpty() || cur.endsWith("\n")) "" else "\n") + line + "\n")
+            }.onSuccess { toast("Added to .gitignore") }.onFailure { toast("Couldn't update .gitignore: ${it.message}") }
+            refreshStatus(repo(e.id) ?: e)
+            reloadDetailBlocking()
         }
     }
 
@@ -134,7 +178,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun avatar(commit: CommitItem): Bitmap? {
         val e = _d.value.repoId?.let { repo(it) } ?: return null
         return withContext(Dispatchers.IO) {
-            Avatars.load(e.remoteUrl, runCatching { store.token(e.id) }.getOrDefault(""), commit.sha, commit.email)
+            Avatars.load(e.remoteUrl, runCatching { store.tokenFor(e) }.getOrDefault(""), commit.sha, commit.email)
         }
     }
 
@@ -149,7 +193,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             for (e in store.repos()) {
                 try {
-                    GitOps.fetch(e, store.token(e.id)); authFailed.remove(e.id)
+                    GitOps.fetch(e, store.tokenFor(e)); authFailed.remove(e.id)
                 } catch (t: Throwable) {
                     if (GitOps.isAuthError(t)) authFailed.add(e.id)
                 }
@@ -172,7 +216,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(busy = it.busy + id) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val msg = block(e, store.token(id))
+                val msg = block(e, store.tokenFor(e))
                 syncBranch(id)
                 authFailed.remove(id)
                 log(e.name, action, true, msg)
@@ -218,7 +262,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(busy = it.busy + id) }
         viewModelScope.launch(Dispatchers.IO) {
             val entry = try {
-                val out = Console.run(e, store.token(id), author(e), line)
+                val out = Console.run(e, store.tokenFor(e), author(e), line)
                 syncBranch(id)
                 ConsoleEntry(line, out.take(60_000), true)
             } catch (t: Throwable) {

@@ -333,6 +333,8 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
             }
         }
 
+        AccountsCard(vm, ui)
+
         SshCard(vm, ui)
 
         GCard(Modifier.fillMaxWidth()) {
@@ -362,9 +364,41 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Txt("About", 15, FontWeight.SemiBold)
-                Txt("Gitsync 0.6.0", 12, color = p.muted)
+                Txt("Gitsync 0.7.0", 12, color = p.muted)
             }
         }
         Spacer(Modifier.height(LocalNavSpace.current))
+    }
+}
+
+@Composable
+private fun AccountsCard(vm: AppViewModel, ui: UiState) {
+    val p = pal()
+    var host by remember { mutableStateOf("github.com") }
+    var user by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    GCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Txt("Accounts", 15, FontWeight.SemiBold)
+            ui.accounts.forEach { a ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Txt(a.host, 14, FontWeight.SemiBold)
+                        if (a.user.isNotBlank()) Txt(a.user, 12, color = p.muted)
+                    }
+                    IconBtn(Icons.Default.Delete, p.danger) { vm.removeAccount(a.host) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("GitHub", host == "github.com") { host = "github.com" }
+                Pill("GitLab", host == "gitlab.com") { host = "gitlab.com" }
+            }
+            Field(host, { host = it }, "Host", mono = true)
+            Field(user, { user = it }, "Username")
+            Field(token, { token = it }, "Personal access token", password = true)
+            ActionBtn("Add account", Icons.Default.Add, filled = true, enabled = host.isNotBlank() && token.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                vm.addAccount(host, user, token); token = ""; user = ""
+            }
+        }
     }
 }

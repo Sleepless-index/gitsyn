@@ -35,6 +35,8 @@ sealed interface SheetKind {
     data class Commit(val id: String, val sha: String) : SheetKind
     data object Add : SheetKind
     data class FileActions(val id: String, val path: String, val isDir: Boolean) : SheetKind
+    data object Browse : SheetKind
+    data class Issues(val id: String) : SheetKind
     data class Remotes(val id: String) : SheetKind
     data class Reflog(val id: String) : SheetKind
     data class Rewrite(val id: String) : SheetKind
@@ -59,7 +61,7 @@ fun SheetHost(vm: AppViewModel, ui: UiState, kind: SheetKind?, set: (SheetKind?)
             Box(Modifier.fillMaxSize()) {
                 when (k) {
                     null -> {}
-                    SheetKind.Clone -> AddSheet(vm, ui, close)
+                    SheetKind.Clone -> AddSheet(vm, ui, close) { set(SheetKind.Browse) }
                     is SheetKind.Settings -> repo(k.id)?.let { RepoSettingsSheet(vm, it, set) }
                     is SheetKind.Force -> repo(k.id)?.let { ForceSheet(vm, it, ui.statuses[it.id] ?: RepoStatus(), close) }
                     is SheetKind.Branch -> repo(k.id)?.let { BranchSheet(vm, it, close) }
@@ -68,6 +70,8 @@ fun SheetHost(vm: AppViewModel, ui: UiState, kind: SheetKind?, set: (SheetKind?)
                     is SheetKind.Commit -> repo(k.id)?.let { CommitSheet(vm, it, k.sha, close) }
                     SheetKind.Add -> AddFileSheet(vm, set)
                     is SheetKind.FileActions -> repo(k.id)?.let { FileActionsSheet(vm, it, k, set) }
+                    SheetKind.Browse -> BrowseSheet(vm, ui, set)
+                    is SheetKind.Issues -> repo(k.id)?.let { IssuesSheet(vm, it, set) }
                     is SheetKind.Remotes -> repo(k.id)?.let { RemotesSheet(vm, it, set) }
                     is SheetKind.Reflog -> repo(k.id)?.let { ReflogSheet(vm, it, set) }
                     is SheetKind.Rewrite -> repo(k.id)?.let { RewriteSheet(vm, it, set) }
@@ -86,7 +90,7 @@ fun SheetHost(vm: AppViewModel, ui: UiState, kind: SheetKind?, set: (SheetKind?)
 // ---------------- Clone / add ----------------
 
 @Composable
-fun AddSheet(vm: AppViewModel, ui: UiState, onDismiss: () -> Unit) {
+fun AddSheet(vm: AppViewModel, ui: UiState, onDismiss: () -> Unit, browse: () -> Unit = {}) {
     val p = pal()
     val ctx = LocalContext.current
     var mode by remember { mutableIntStateOf(0) } // 0 clone, 1 existing folder, 2 new repository
@@ -109,6 +113,7 @@ fun AddSheet(vm: AppViewModel, ui: UiState, onDismiss: () -> Unit) {
             Pill("New repo", mode == 2) { mode = 2 }
         }
         Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (mode == 0 && ui.accounts.isNotEmpty()) ActionBtn("Browse your repositories", Icons.Default.Search, modifier = Modifier.fillMaxWidth(), onClick = browse)
             if (mode != 1) Field(url, { url = it }, if (mode == 0) "Repository URL (HTTPS or SSH)" else "Remote URL (optional)")
             if (mode == 0) Field(name, { name = it }, "Name (optional)")
             else {
@@ -132,7 +137,10 @@ fun AddSheet(vm: AppViewModel, ui: UiState, onDismiss: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             when (mode) {
-                0 -> vm.prepareClone(url, folderName(name.ifBlank { parseUrl(url).second }), user, token)
+                0 -> {
+                    val acc = ui.accounts.firstOrNull { it.host == app.gitsync.git.Hosts.split(url)?.first }
+                    vm.prepareClone(url, folderName(name.ifBlank { parseUrl(url).second }), user.ifBlank { acc?.user.orEmpty() }, token.ifBlank { acc?.token.orEmpty() })
+                }
                 1 -> vm.addExisting(folder ?: return@ActionBtn, user, token)
                 else -> vm.addNew(folder ?: return@ActionBtn, url, user, token)
             }
@@ -170,6 +178,7 @@ fun RepoSettingsSheet(vm: AppViewModel, e: RepoEntry, set: (SheetKind?) -> Unit)
             set(null)
         }
         ActionBtn("Tags", Icons.Default.Sell, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Tags(e.id)) }
+        ActionBtn("Issues and pull requests", Icons.Default.BugReport, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Issues(e.id)) }
         ActionBtn("Remotes", Icons.Default.Cloud, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Remotes(e.id)) }
         ActionBtn("Reflog", Icons.Default.RestorePage, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Reflog(e.id)) }
         ActionBtn("Remove project", Icons.Default.Delete, color = p.danger, modifier = Modifier.fillMaxWidth()) { confirmRemove = true }

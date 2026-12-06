@@ -142,3 +142,90 @@ fun RewriteSheet(vm: AppViewModel, e: RepoEntry, set: (SheetKind?) -> Unit) {
         Txt("Newest first. Squash and fixup merge into the commit below.", 11, color = p.muted)
     }
 }
+
+@Composable
+fun BrowseSheet(vm: AppViewModel, ui: UiState, set: (SheetKind?) -> Unit) {
+    val p = pal()
+    var acc by remember { mutableStateOf(ui.accounts.firstOrNull()) }
+    var query by remember { mutableStateOf("") }
+    val result by produceState<Result<List<app.gitsync.git.HostRepo>>?>(null, acc) {
+        value = null
+        value = acc?.let { vm.hostRepos(it) }
+    }
+    val shown = result?.getOrNull().orEmpty().filter { it.fullName.contains(query.trim(), ignoreCase = true) }
+    BottomSheet(
+        { set(SheetKind.Clone) }, tall = true,
+        header = {
+            Txt("Your repositories", 20, FontWeight.Bold)
+            if (ui.accounts.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ui.accounts.forEach { a -> Pill(a.host, acc == a) { acc = a } }
+            }
+            Field(query, { query = it }, "Search")
+        },
+    ) {
+        if (result == null) Txt("Loading…", 13, color = p.muted)
+        else if (result!!.isFailure) Txt(result!!.exceptionOrNull()?.message ?: "Couldn't load", 13, color = p.warn)
+        else if (shown.isEmpty()) Txt("No repositories found", 13, color = p.muted)
+        shown.forEach { r ->
+            SheetRow(
+                if (r.private) Icons.Default.Lock else Icons.Default.Folder, r.fullName,
+                sub = r.description.ifBlank { null },
+            ) {
+                val a = acc ?: return@SheetRow
+                vm.prepareClone(r.url, folderName(r.fullName.substringAfterLast('/')), a.user, a.token)
+                set(null)
+            }
+        }
+    }
+}
+
+@Composable
+fun IssuesSheet(vm: AppViewModel, e: RepoEntry, set: (SheetKind?) -> Unit) {
+    val p = pal()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var pulls by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(true) }
+    var creating by remember { mutableStateOf(false) }
+    var title by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf("") }
+    var version by remember { mutableIntStateOf(0) }
+    val result by produceState<Result<List<app.gitsync.git.Issue>>?>(null, pulls, open, version) {
+        value = null
+        value = vm.hostIssues(e, pulls, open)
+    }
+    BottomSheet(
+        { set(null) }, tall = true,
+        header = {
+            Txt("Issues and pull requests", 20, FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Issues", !pulls) { pulls = false }
+                Pill("Pull requests", pulls) { pulls = true }
+                Pill("Open", open) { open = true }
+                Pill("Closed", !open) { open = false }
+            }
+        },
+        footer = {
+            if (creating) {
+                Field(title, { title = it }, "Title")
+                Field(text, { text = it }, "Description")
+                ActionBtn("Create issue", Icons.Default.Check, filled = true, enabled = title.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    vm.createIssue(e, title.trim(), text.trim()); title = ""; text = ""; creating = false; pulls = false; version++
+                }
+            } else if (!pulls) ActionBtn("New issue", Icons.Default.Add, filled = true, modifier = Modifier.fillMaxWidth()) { creating = true }
+        },
+    ) {
+        if (result == null) Txt("Loading…", 13, color = p.muted)
+        else if (result!!.isFailure) Txt(result!!.exceptionOrNull()?.message ?: "Couldn't load", 13, color = p.warn)
+        else if (result!!.getOrNull().orEmpty().isEmpty()) Txt("Nothing here", 13, color = p.muted)
+        result?.getOrNull()?.forEach { i ->
+            SheetRow(
+                if (pulls) Icons.Default.CallMerge else Icons.Default.BugReport, i.title,
+                sub = "#${i.number} · ${i.author} · ${ago(i.time)}",
+            ) {
+                runCatching {
+                    ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(i.url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+    }
+}
