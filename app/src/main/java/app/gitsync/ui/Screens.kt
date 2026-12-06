@@ -329,7 +329,7 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
                 Txt("Commit author", 15, FontWeight.SemiBold)
                 Field(pr.authorName, { vm.setPrefs(pr.copy(authorName = it)) }, "Name")
                 Field(pr.authorEmail, { vm.setPrefs(pr.copy(authorEmail = it)) }, "Email")
-                if (pr.authorName.isBlank() || pr.authorEmail.isBlank()) Txt("Until set, commits are signed as Gitsync", 11, color = p.warn)
+                if (pr.authorName.isBlank() || pr.authorEmail.isBlank()) Txt("Until set, commits are signed as GitSYN", 11, color = p.warn)
             }
         }
 
@@ -364,7 +364,7 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Txt("About", 15, FontWeight.SemiBold)
-                Txt("Gitsync 0.7.0", 12, color = p.muted)
+                Txt("GitSYN 0.7.1", 12, color = p.muted)
             }
         }
         Spacer(Modifier.height(LocalNavSpace.current))

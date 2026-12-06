@@ -15,7 +15,7 @@
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="Gitsync"
+        android:label="GitSYN"
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.Gitsync">
         <activity

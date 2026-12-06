@@ -251,13 +251,13 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BarButton(onTree) { Icon(Icons.Default.AccountTree, "File tree", Modifier.size(18.dp), tint = p.text) }
                 Row(
-                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(6.dp)).background(p.bgSurface)
+                    Modifier.widthIn(max = 200.dp).height(36.dp).clip(RoundedCornerShape(6.dp)).background(p.bgSurface)
                         .border(1.dp, p.border, RoundedCornerShape(6.dp))
                         .clickable { openSheet(SheetKind.Branch(e.id)) }.padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(Icons.Default.CallSplit, null, Modifier.size(14.dp), tint = p.muted)
-                    Txt(e.branch, 13, mono = true, maxLines = 1, modifier = Modifier.weight(1f))
+                    Txt(e.branch, 13, mono = true, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                     Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp), tint = p.muted)
                 }
                 BarButton({ openSheet(SheetKind.Add) }) {

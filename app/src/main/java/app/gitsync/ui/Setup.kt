@@ -34,7 +34,7 @@ fun SetupScreen(storage: StorageAccess, onDone: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Spacer(Modifier.height(32.dp))
-        Txt("Set up Gitsync", 26, FontWeight.Bold)
+        Txt("Set up GitSYN", 26, FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
 
         Step(1, "Storage access", storage.granted) {
@@ -45,7 +45,7 @@ fun SetupScreen(storage: StorageAccess, onDone: (String) -> Unit) {
             Step(2, "Repository folder", folder != null) {
                 folder?.let { Txt(it, 12, color = p.muted, mono = true) }
                 ActionBtn("Choose folder", Icons.Default.FolderOpen, modifier = Modifier.fillMaxWidth()) { pick() }
-                ActionBtn("Create a Gitsync folder", Icons.Default.CreateNewFolder, modifier = Modifier.fillMaxWidth()) {
+                ActionBtn("Create a GitSYN folder", Icons.Default.CreateNewFolder, modifier = Modifier.fillMaxWidth()) {
                     val f = File(Environment.getExternalStorageDirectory(), "Gitsync")
                     if (f.isDirectory || f.mkdirs()) folder = f.path else toast("Couldn't create ${f.path}")
                 }
