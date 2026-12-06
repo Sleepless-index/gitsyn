@@ -34,6 +34,7 @@ sealed interface SheetKind {
     data class Tags(val id: String) : SheetKind
     data class Commit(val id: String, val sha: String) : SheetKind
     data object Add : SheetKind
+    data class FileActions(val id: String, val path: String, val isDir: Boolean) : SheetKind
     data class Pull(val id: String) : SheetKind
     data class Push(val id: String) : SheetKind
     data class Changes(val id: String, val message: String, val paths: List<String>, val inOperation: Boolean, val onStashed: () -> Unit) : SheetKind
@@ -61,6 +62,7 @@ fun SheetHost(vm: AppViewModel, ui: UiState, kind: SheetKind?, set: (SheetKind?)
                     is SheetKind.Tags -> repo(k.id)?.let { TagsSheet(vm, it, close) }
                     is SheetKind.Commit -> repo(k.id)?.let { CommitSheet(vm, it, k.sha, close) }
                     SheetKind.Add -> AddFileSheet(vm, set)
+                    is SheetKind.FileActions -> repo(k.id)?.let { FileActionsSheet(vm, it, k, set) }
                     is SheetKind.Pull -> repo(k.id)?.let { PullSheet(vm, it, close) }
                     is SheetKind.Push -> repo(k.id)?.let { PushSheet(vm, it, set) }
                     is SheetKind.Changes -> repo(k.id)?.let { ChangesSheet(vm, it, k, k.id in ui.busy, set) }

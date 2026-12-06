@@ -2,9 +2,11 @@ package app.gitsync.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import app.gitsync.data.RepoEntry
@@ -83,5 +85,44 @@ fun ChangesSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.Changes, busy: Boo
         "Discard all changes?", "Uncommitted work in ${k.paths.size} ${if (k.paths.size == 1) "file" else "files"} is lost.", "Discard",
         { vm.op(e.id, "Discard") { r, _, _ -> GitActions.discard(r, k.paths) }; set(null) },
         { discarding = false },
+    )
+}
+
+/** The ⋮ on a file or folder in the Files tab. */
+@Composable
+fun FileActionsSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.FileActions, set: (SheetKind?) -> Unit) {
+    val name = k.path.substringAfterLast('/')
+    var mode by remember { mutableStateOf("") } // "", rename, move
+    var text by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf(false) }
+    BottomSheet({ set(null) }) {
+        Txt(name, 20, FontWeight.Bold, mono = true, maxLines = 1)
+        when (mode) {
+            "rename" -> {
+                Field(text, { text = it }, "New name", mono = true)
+                ActionBtn("Rename", Icons.Default.Check, filled = true, enabled = text.isNotBlank() && text != name, modifier = Modifier.fillMaxWidth()) {
+                    vm.renameItem(k.path, text); set(null)
+                }
+            }
+            "move" -> {
+                Field(text, { text = it }, "Folder inside the project (empty for the top)", mono = true)
+                ActionBtn("Move here", Icons.Default.Check, filled = true, modifier = Modifier.fillMaxWidth()) {
+                    vm.moveItem(k.path, text); set(null)
+                }
+            }
+            else -> {
+                if (!k.isDir) {
+                    SheetRow(Icons.Default.Visibility, "Open") { vm.openPath(k.path); set(null) }
+                    SheetRow(Icons.Default.Edit, "Edit") { vm.openPath(k.path, edit = true); set(null) }
+                }
+                SheetRow(Icons.Default.DriveFileRenameOutline, "Rename") { text = name; mode = "rename" }
+                SheetRow(Icons.Default.DriveFileMove, "Move") { text = k.path.substringBeforeLast('/', ""); mode = "move" }
+                SheetRow(Icons.Default.Delete, "Delete", sub = if (k.isDir) "Removes the folder and everything in it" else null, danger = true) { deleting = true }
+            }
+        }
+    }
+    if (deleting) ConfirmDialog(
+        "Delete $name?", if (k.isDir) "The folder and all its files are removed." else "The file is removed from the project folder.", "Delete",
+        { vm.deleteItem(k.path); set(null) }, { deleting = false },
     )
 }

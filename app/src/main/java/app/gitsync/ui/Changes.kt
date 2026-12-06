@@ -132,7 +132,7 @@ private fun ChangeRow(
             val lines by produceState<List<String>?>(null, c.path, c.kind) { value = vm.diffFor(c.path) }
             HorizontalDivider(color = p.border)
             if (lines == null) Txt("Loading…", 12, color = p.muted, modifier = Modifier.padding(12.dp))
-            else DiffLines(lines!!)
+            else DiffLines(lines!!, c.path)
         }
     }
 }

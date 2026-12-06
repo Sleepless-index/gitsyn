@@ -327,6 +327,12 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                                 else -> {}
                             }
                         }
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            Modifier.size(32.dp).clip(RoundedCornerShape(16.dp))
+                                .clickable { openSheet(SheetKind.FileActions(e.id, if (d.sub.isEmpty()) f.name else "${d.sub}/${f.name}", f.isDir)) },
+                            Alignment.Center,
+                        ) { Icon(Icons.Default.MoreVert, "More", Modifier.size(18.dp), tint = p.muted) }
                     }
                 }
             }
@@ -408,6 +414,13 @@ private fun CommitsTab(vm: AppViewModel, d: DetailState) {
                 }
             }
         }
+        if (d.moreCommits && d.commits.isNotEmpty()) item(key = "more") {
+            // reaching the end of the list asks for the next page
+            LaunchedEffect(d.commits.size) { vm.loadMoreCommits() }
+            Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = p.accent)
+            }
+        }
     }
 }
 
@@ -455,29 +468,8 @@ private fun CommitDetailView(vm: AppViewModel, cd: CommitDetail, onActions: () -
                 }
                 if (open) {
                     HorizontalDivider(color = p.border)
-                    DiffLines(f.lines)
+                    DiffLines(f.lines, f.path)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-fun DiffLines(lines: List<String>) {
-    val p = pal()
-    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        Column(Modifier.width(IntrinsicSize.Max)) {
-            lines.forEach { l ->
-                val bg = when {
-                    l.startsWith("+") -> p.ok.copy(alpha = 0.22f)
-                    l.startsWith("-") -> p.danger.copy(alpha = 0.22f)
-                    l.startsWith("@@") -> p.accent.copy(alpha = 0.15f)
-                    else -> Color.Transparent
-                }
-                Txt(
-                    l.ifEmpty { " " }, 11, mono = true, softWrap = false,
-                    modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 8.dp, vertical = 1.dp),
-                )
             }
         }
     }

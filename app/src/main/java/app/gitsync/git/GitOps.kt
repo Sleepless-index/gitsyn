@@ -178,9 +178,9 @@ object GitOps {
 
     // ---------- history ----------
 
-    fun log(e: RepoEntry, max: Int): List<CommitItem> = open(e).use { g ->
+    fun log(e: RepoEntry, max: Int, skip: Int = 0): List<CommitItem> = open(e).use { g ->
         try {
-            g.log().setMaxCount(max).call().map { toItem(it) }
+            g.log().setSkip(skip).setMaxCount(max).call().map { toItem(it) }
         } catch (ex: NoHeadException) {
             emptyList()
         }

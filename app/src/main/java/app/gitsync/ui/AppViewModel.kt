@@ -63,6 +63,7 @@ data class DetailState(
     val console: List<ConsoleEntry> = emptyList(),
     val editFile: Boolean = false, // open straight in the editor
     val loading: Boolean = false,
+    val moreCommits: Boolean = true, // older history is still waiting to be loaded
 )
 
 data class ConsoleEntry(val command: String, val output: String, val ok: Boolean)
@@ -504,7 +505,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- file viewer / editor ----------
 
     /** Opens a file by its path from the repo root (used by the file tree). */
-    fun openPath(rel: String) = load(rel, false)
+    fun openPath(rel: String, edit: Boolean = false) = load(rel, edit)
 
     /** Jumps to a folder from the file tree, leaving any commit view. */
     fun showFolder(path: String) {
@@ -553,6 +554,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeCommit() = _d.update { it.copy(commit = null) }
 
+    @Volatile private var loadingMore = false
+
+    /** Appends the next page of older commits. */
+    fun loadMoreCommits() {
+        val id = _d.value.repoId ?: return
+        val e = repo(id) ?: return
+        if (loadingMore || !_d.value.moreCommits) return
+        loadingMore = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val have = _d.value.commits.size
+            val page = runCatching { GitOps.log(e, 100, have) }.getOrNull()
+            _d.update {
+                if (it.repoId != id || page == null) it
+                else it.copy(commits = it.commits + page.filter { c -> it.commits.none { o -> o.sha == c.sha } }, moreCommits = page.size >= 100)
+            }
+            loadingMore = false
+        }
+    }
+
     suspend fun diffFor(path: String): List<String> {
         val e = _d.value.repoId?.let { repo(it) } ?: return emptyList()
         return withContext(Dispatchers.IO) { GitOps.workingDiff(e, path) }
@@ -568,12 +588,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val sub = _d.value.sub
         val files = runCatching { GitOps.files(e, sub) }.getOrDefault(emptyList())
         val readme = runCatching { GitOps.readme(e, sub) }.getOrNull()
-        val commits = runCatching { GitOps.log(e, 100) }.getOrDefault(emptyList())
+        val want = maxOf(100, _d.value.commits.size)
+        val commits = runCatching { GitOps.log(e, want) }.getOrDefault(emptyList())
         val changes = runCatching { GitOps.changes(e) }.getOrDefault(emptyList())
         val op = runCatching { GitActions.opState(e) }.getOrDefault(RepoOpState())
         val meta = if (withMeta) runCatching { GitOps.meta(e) }.getOrNull() else _d.value.meta
         _d.update {
-            if (it.repoId == id && it.sub == sub) it.copy(files = files, readme = readme, commits = commits, changes = changes, meta = meta, opState = op, loading = false)
+            if (it.repoId == id && it.sub == sub) it.copy(files = files, readme = readme, commits = commits, moreCommits = commits.size >= want, changes = changes, meta = meta, opState = op, loading = false)
             else it
         }
         // walking history can take a while on big repos, so the listing is shown first
@@ -624,6 +645,55 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val ok = uris.size - failed
             if (failed > 0) toast("Uploaded $ok, $failed failed")
             else if (ok > 1) toast("Uploaded $ok files")
+            reloadDetailBlocking(); refreshStatus(e)
+        }
+    }
+
+    // ---------- file management ----------
+
+    /** Resolves [rel] inside the project, refusing the .git folder and anything that leaves the project. */
+    private fun inside(e: RepoEntry, rel: String): File {
+        val base = File(e.path).canonicalFile
+        val f = File(base, rel).canonicalFile
+        require(f.path.startsWith(base.path + File.separator)) { "Not inside the project" }
+        require(f.relativeTo(base).path.split(File.separatorChar).none { it.equals(".git", true) }) { "The .git folder is off limits" }
+        return f
+    }
+
+    private fun relocate(rel: String, destFolder: String, newName: String, done: String) {
+        val e = _d.value.repoId?.let { repo(it) } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val from = inside(e, rel)
+                val name = safeName(newName)
+                require(name.isNotEmpty()) { "Enter a name" }
+                val folder = if (destFolder.isEmpty()) File(e.path).canonicalFile else inside(e, destFolder)
+                require(folder.isDirectory || !folder.exists()) { "That destination is a file" }
+                val to = File(folder, name)
+                require(!to.exists()) { "$name already exists there" }
+                require(!to.canonicalPath.startsWith(from.canonicalPath + File.separator)) { "Can't move a folder into itself" }
+                folder.mkdirs()
+                if (!from.renameTo(to)) { from.copyRecursively(to); from.deleteRecursively() }
+                toast(done)
+            } catch (t: Throwable) {
+                toast("Couldn't do that: ${t.message}")
+            }
+            reloadDetailBlocking(); refreshStatus(e)
+        }
+    }
+
+    fun renameItem(rel: String, newName: String) = relocate(rel, rel.substringBeforeLast('/', ""), newName, "Renamed")
+    fun moveItem(rel: String, folder: String) = relocate(rel, folder.trim('/'), rel.substringAfterLast('/'), "Moved")
+
+    fun deleteItem(rel: String) {
+        val e = _d.value.repoId?.let { repo(it) } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                inside(e, rel).deleteRecursively()
+                toast("Deleted ${rel.substringAfterLast('/')}")
+            } catch (t: Throwable) {
+                toast("Couldn't delete: ${t.message}")
+            }
             reloadDetailBlocking(); refreshStatus(e)
         }
     }

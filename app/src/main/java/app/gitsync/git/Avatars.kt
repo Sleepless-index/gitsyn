@@ -16,23 +16,25 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object Avatars {
     private val found = ConcurrentHashMap<String, Bitmap>()
-    private val missing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val failedAt = ConcurrentHashMap<String, Long>()
+    private val locks = ConcurrentHashMap<String, Any>()
 
-    @Synchronized
+    // one lookup per email at a time, but different people load in parallel; a miss is retried after two minutes
     fun load(remoteUrl: String, token: String, sha: String, email: String): Bitmap? {
         val mail = email.trim().lowercase()
         if (mail.isEmpty()) return null
         found[mail]?.let { return it }
-        if (mail in missing) return null
-
-        val bmp = sequenceOf(
-            { githubNoReply(mail) },
-            { fromHost(remoteUrl, token, sha, mail) },
-            { "https://www.gravatar.com/avatar/${md5(mail)}?s=128&d=404" },
-        ).firstNotNullOfOrNull { source -> runCatching { source()?.let { image(it) } }.getOrNull() }
-
-        if (bmp != null) found[mail] = bmp else missing.add(mail)
-        return bmp
+        failedAt[mail]?.let { if (System.currentTimeMillis() - it < 120_000) return null }
+        synchronized(locks.computeIfAbsent(mail) { Any() }) {
+            found[mail]?.let { return it }
+            val bmp = sequenceOf(
+                { githubNoReply(mail) },
+                { fromHost(remoteUrl, token, sha, mail) },
+                { "https://www.gravatar.com/avatar/${md5(mail)}?s=128&d=404" },
+            ).firstNotNullOfOrNull { source -> runCatching { source()?.let { image(it) } }.getOrNull() }
+            if (bmp != null) { found[mail] = bmp; failedAt.remove(mail) } else failedAt[mail] = System.currentTimeMillis()
+            return bmp
+        }
     }
 
     /** 12345+name@users.noreply.github.com */
@@ -61,6 +63,7 @@ object Avatars {
             "gitlab" in host -> {
                 val url = "https://$authority/api/v4/avatar?size=128&email=${URLEncoder.encode(mail, "UTF-8")}"
                 json(url, if (token.isBlank()) null else "Bearer $token")?.optString("avatar_url")?.ifBlank { null }
+                    ?.let { if (it.startsWith("/")) "https://$authority$it" else it }
             }
             else ->
                 commitAuthor("https://$authority/api/v1/repos/$repo/git/commits/$sha", if (token.isBlank()) null else "token $token")
