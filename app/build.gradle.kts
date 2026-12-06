@@ -12,14 +12,25 @@ android {
         applicationId = "app.gitsync"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.5.1"
+        versionCode = 7
+        versionName = "0.6.0"
     }
 
+    // the same key on every build lets a new APK install over the old one; it comes from CI secrets
+    val keystore = System.getenv("SIGNING_KEYSTORE").orEmpty()
+    if (keystore.isNotBlank()) signingConfigs.create("fixed") {
+        storeFile = file(keystore)
+        storePassword = System.getenv("SIGNING_PASSWORD")
+        keyAlias = "gitsync"
+        keyPassword = System.getenv("SIGNING_PASSWORD")
+    }
     buildTypes {
         release { isMinifyEnabled = false }
-        // a debuggable build disables most runtime optimisation and makes Compose visibly laggy
-        debug { isDebuggable = false }
+        debug {
+            // a debuggable build disables most runtime optimisation and makes Compose visibly laggy
+            isDebuggable = false
+            if (keystore.isNotBlank()) signingConfig = signingConfigs.getByName("fixed")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
