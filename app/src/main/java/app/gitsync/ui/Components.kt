@@ -367,3 +367,25 @@ fun stateColor(s: RepoState, p: Pal): Color = when (s) {
 
 fun needsAttention(s: RepoState) =
     s == RepoState.DIVERGED || s == RepoState.DIRTY || s == RepoState.CONFLICT || s == RepoState.AUTH || s == RepoState.ERROR
+
+/** Switch between a few modes, sitting where the thumb is. */
+@Composable
+fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val p = pal()
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(p.bgApp).border(1.dp, p.border, shape).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        options.forEachIndexed { i, label ->
+            Box(
+                Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (i == selected) p.bgRaised else Color.Transparent)
+                    .clickable { onSelect(i) },
+                Alignment.Center,
+            ) {
+                Txt(label, 13, FontWeight.SemiBold, if (i == selected) p.text else p.muted, maxLines = 1)
+            }
+        }
+    }
+}

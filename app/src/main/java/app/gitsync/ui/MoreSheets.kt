@@ -157,10 +157,10 @@ fun BrowseSheet(vm: AppViewModel, ui: UiState, set: (SheetKind?) -> Unit) {
         { set(SheetKind.Clone) }, tall = true,
         header = {
             Txt("Your repositories", 20, FontWeight.Bold)
-            if (ui.accounts.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ui.accounts.forEach { a -> Pill(a.host, acc == a) { acc = a } }
-            }
             Field(query, { query = it }, "Search")
+        },
+        footer = {
+            if (ui.accounts.size > 1) Segmented(ui.accounts.map { it.host }, ui.accounts.indexOf(acc).coerceAtLeast(0)) { acc = ui.accounts[it] }
         },
     ) {
         if (result == null) Txt("Loading…", 13, color = p.muted)
@@ -172,7 +172,13 @@ fun BrowseSheet(vm: AppViewModel, ui: UiState, set: (SheetKind?) -> Unit) {
                 sub = r.description.ifBlank { null },
             ) {
                 val a = acc ?: return@SheetRow
-                vm.prepareClone(r.url, folderName(r.fullName.substringAfterLast('/')), a.user, a.token)
+                val n = folderName(r.fullName.substringAfterLast('/'))
+                val dest = java.io.File(ui.prefs.repoBase, n)
+                // straight into the repository folder when it is free, otherwise ask where
+                vm.prepareClone(
+                    r.url, n, a.user, a.token,
+                    if (ui.prefs.repoBase.isNotBlank() && !dest.isFile && dest.list().isNullOrEmpty()) dest.path else null,
+                )
                 set(null)
             }
         }

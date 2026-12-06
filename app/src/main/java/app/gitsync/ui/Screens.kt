@@ -364,7 +364,7 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Txt("About", 15, FontWeight.SemiBold)
-                Txt("GitSYN 0.7.1", 12, color = p.muted)
+                Txt("GitSYN 0.7.2", 12, color = p.muted)
             }
         }
         Spacer(Modifier.height(LocalNavSpace.current))

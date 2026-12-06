@@ -380,9 +380,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Opens the clone popup, or brings back the one already running. */
-    fun prepareClone(url: String, name: String, user: String, token: String) {
+    fun prepareClone(url: String, name: String, user: String, token: String, destination: String? = null) {
         if (_clone.value?.running == true) { toast("A clone is already running"); showClone(); return }
         setClone(CloneUi(url.trim(), name, user, token))
+        if (destination != null) startClone(destination)
     }
 
     fun showClone() = updateClone { it.copy(hidden = false) }

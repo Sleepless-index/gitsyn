@@ -105,19 +105,67 @@ fun AddSheet(vm: AppViewModel, ui: UiState, onDismiss: () -> Unit, browse: () ->
     }
     val ssh = Ssh.isSshUrl(url)
 
-    BottomSheet(onDismiss) {
-        Txt("Add project", 20, FontWeight.Bold)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Clone", mode == 0) { mode = 0 }
-            Pill("Existing folder", mode == 1) { mode = 1 }
-            Pill("New repo", mode == 2) { mode = 2 }
-        }
-        Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (mode == 0 && ui.accounts.isNotEmpty()) ActionBtn("Browse your repositories", Icons.Default.Search, modifier = Modifier.fillMaxWidth(), onClick = browse)
-            if (mode != 1) Field(url, { url = it }, if (mode == 0) "Repository URL (HTTPS or SSH)" else "Remote URL (optional)")
-            if (mode == 0) Field(name, { name = it }, "Name (optional)")
-            else {
-                ActionBtn(
+    var nested by remember { mutableStateOf(true) }
+    var base by remember { mutableStateOf(ui.prefs.repoBase) }
+    var creds by remember { mutableStateOf(false) }
+    val pickBase = rememberFolderPicker { path ->
+        if (path != null) base = path else Toast.makeText(ctx, BAD_FOLDER, Toast.LENGTH_LONG).show()
+    }
+    val repoName = folderName(parseUrl(url).second)
+    val target = if (nested) java.io.File(base, repoName).path else base
+    val taken = mode == 0 && url.isNotBlank() && java.io.File(target).let { it.isFile || !it.list().isNullOrEmpty() }
+    val account = ui.accounts.firstOrNull { it.host == app.gitsync.git.Hosts.split(url)?.first }
+
+    BottomSheet(
+        onDismiss,
+        header = { Txt("Add project", 20, FontWeight.Bold) },
+        footer = {
+            Segmented(listOf("Clone", "Existing folder", "New repo"), mode) { mode = it }
+            ActionBtn(
+                if (mode == 0) "Clone" else if (mode == 1) "Add" else "Create", Icons.Default.CloudDownload, filled = true,
+                enabled = (if (mode == 0) url.isNotBlank() && !taken && base.isNotBlank() else folder != null) &&
+                    !(ssh && mode == 0 && ui.sshPublicKey.isBlank()),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                when (mode) {
+                    0 -> vm.prepareClone(
+                        url, repoName, user.ifBlank { account?.user.orEmpty() }, token.ifBlank { account?.token.orEmpty() },
+                        target,
+                    )
+                    1 -> vm.addExisting(folder ?: return@ActionBtn, user, token)
+                    else -> vm.addNew(folder ?: return@ActionBtn, url, user, token)
+                }
+                onDismiss()
+            }
+        },
+    ) {
+        Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (mode == 0 && ui.accounts.isNotEmpty()) {
+                ActionBtn("Browse your repositories", Icons.Default.Search, modifier = Modifier.fillMaxWidth(), onClick = browse)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HorizontalDivider(Modifier.weight(1f), color = p.border)
+                    Txt("or", 12, color = p.muted)
+                    HorizontalDivider(Modifier.weight(1f), color = p.border)
+                }
+            }
+            if (mode != 1) Field(url, { url = it }, if (mode == 0) "Repository URL (HTTPS or SSH)" else "Remote URL (optional)", mono = true)
+            if (mode == 0) {
+                GCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable { pickBase() }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Txt("Save in", 14, FontWeight.SemiBold)
+                                Txt(base.ifBlank { "Choose a folder" }, 12, color = p.muted, mono = true, maxLines = 1)
+                            }
+                            Txt("Change", 14, FontWeight.SemiBold, p.accent)
+                        }
+                        HorizontalDivider(color = p.border)
+                        SwitchRow("Folder named after the repo", nested) { nested = it }
+                        if (taken) Txt("That folder already has files", 12, color = p.warn, modifier = Modifier.padding(bottom = 6.dp))
+                    }
+                }
+            } else {
+                if (mode == 1 || mode == 2) ActionBtn(
                     if (folder == null) "Choose folder" else "Change folder", Icons.Default.FolderOpen,
                     modifier = Modifier.fillMaxWidth(),
                 ) { pickFolder() }
@@ -125,26 +173,19 @@ fun AddSheet(vm: AppViewModel, ui: UiState, onDismiss: () -> Unit, browse: () ->
             }
             if (ssh) {
                 if (ui.sshPublicKey.isBlank()) Txt("Add an SSH key in Settings first", 12, color = p.warn)
-            } else {
-                Field(user, { user = it }, "Username")
-                Field(token, { token = it }, "Access token", password = true)
-                Txt("Needed for private repos and pushing", 11, color = p.muted)
-            }
-        }
-        ActionBtn(
-            if (mode == 0) "Clone" else if (mode == 1) "Add" else "Create", Icons.Default.CloudDownload, filled = true,
-            enabled = (if (mode == 0) url.isNotBlank() else folder != null) && !(ssh && mode == 0 && ui.sshPublicKey.isBlank()),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            when (mode) {
-                0 -> {
-                    val acc = ui.accounts.firstOrNull { it.host == app.gitsync.git.Hosts.split(url)?.first }
-                    vm.prepareClone(url, folderName(name.ifBlank { parseUrl(url).second }), user.ifBlank { acc?.user.orEmpty() }, token.ifBlank { acc?.token.orEmpty() })
+            } else if (account == null) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { creds = !creds }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Txt("Private repo", 14, FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Icon(if (creds) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.size(20.dp), tint = p.muted)
                 }
-                1 -> vm.addExisting(folder ?: return@ActionBtn, user, token)
-                else -> vm.addNew(folder ?: return@ActionBtn, url, user, token)
+                if (creds) {
+                    Field(user, { user = it }, "Username")
+                    Field(token, { token = it }, "Access token", password = true)
+                }
             }
-            onDismiss()
         }
     }
 }
