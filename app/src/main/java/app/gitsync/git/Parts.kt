@@ -88,8 +88,10 @@ object Parts {
         val r = g.blame().setFilePath(path).setFollowFileRenames(true).call() ?: error("No history for this file yet")
         val text = r.resultContents
         (0 until minOf(text.size(), 5000)).map { i ->
+            // lines not committed yet have no source commit
             val c = r.getSourceCommit(i)
-            BlameLine(i + 1, c.name, r.getSourceAuthor(i)?.name ?: "", c.commitTime * 1000L, text.getString(i))
+            if (c == null) BlameLine(i + 1, "", "Uncommitted", System.currentTimeMillis(), text.getString(i))
+            else BlameLine(i + 1, c.name, r.getSourceAuthor(i)?.name ?: "", c.commitTime * 1000L, text.getString(i))
         }
     }
 }

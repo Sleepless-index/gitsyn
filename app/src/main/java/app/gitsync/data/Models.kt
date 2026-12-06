@@ -12,7 +12,13 @@ data class RepoEntry(
     val username: String,
     val autoSync: Boolean = false,
     val lastSynced: Long = 0L,
-)
+    /** Overrides the author from Settings for this project when set. */
+    val authorName: String = "",
+    val authorEmail: String = "",
+) {
+    fun nameFor(p: Prefs) = authorName.ifBlank { p.authorName }
+    fun emailFor(p: Prefs) = authorEmail.ifBlank { p.authorEmail }
+}
 
 data class RepoStatus(
     val state: RepoState = RepoState.OK,
@@ -69,6 +75,10 @@ data class FileDiff(val path: String, val added: Int, val removed: Int, val line
 data class CommitDetail(val commit: CommitItem, val files: List<FileDiff>, val title: String? = null)
 
 /** One separate change inside a file, so parts of a file can be committed. */
+data class RemoteItem(val name: String, val url: String)
+
+data class ReflogItem(val sha: String, val message: String, val time: Long)
+
 data class Hunk(val index: Int, val header: String, val lines: List<String>)
 
 data class BlameLine(val number: Int, val sha: String, val author: String, val time: Long, val text: String)

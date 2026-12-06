@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import app.gitsync.data.RepoEntry
 import app.gitsync.git.GitActions
+import app.gitsync.git.More
 
 /** "+" on the Files tab. */
 @Composable
@@ -58,6 +59,7 @@ fun PushSheet(vm: AppViewModel, e: RepoEntry, set: (SheetKind?) -> Unit) {
 fun ChangesSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.Changes, busy: Boolean, set: (SheetKind?) -> Unit) {
     val ctx = LocalContext.current
     var discarding by remember { mutableStateOf(false) }
+    var cleaning by remember { mutableStateOf(false) }
     val dirty = k.paths.isNotEmpty() && !k.inOperation
     val patchPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -78,8 +80,20 @@ fun ChangesSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.Changes, busy: Boo
             k.onStashed(); set(null)
         }
         SheetRow(Icons.Default.Layers, "Stashes", enabled = !busy) { set(SheetKind.Stash(e.id)) }
+        SheetRow(Icons.Default.Edit, "Rewrite recent commits", enabled = !k.inOperation && !busy) { set(SheetKind.Rewrite(e.id)) }
         SheetRow(Icons.Default.Description, "Apply patch file", enabled = !busy) { patchPicker.launch(arrayOf("*/*")) }
         SheetRow(Icons.Default.Delete, "Discard all changes", danger = true, enabled = dirty && !busy) { discarding = true }
+        SheetRow(Icons.Default.CleaningServices, "Remove untracked files", danger = true, enabled = !k.inOperation && !busy) { cleaning = true }
+    }
+    if (cleaning) {
+        val untracked = k.untracked
+        ConfirmDialog(
+            "Remove untracked files?",
+            if (untracked.isEmpty()) "Nothing to remove." else "${untracked.size} new ${if (untracked.size == 1) "file is" else "files are"} deleted. Ignored files stay.",
+            "Remove",
+            { vm.op(e.id, "Clean") { r, _, _ -> More.clean(r) }; set(null) },
+            { cleaning = false },
+        )
     }
     if (discarding) ConfirmDialog(
         "Discard all changes?", "Uncommitted work in ${k.paths.size} ${if (k.paths.size == 1) "file" else "files"} is lost.", "Discard",

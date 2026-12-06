@@ -114,9 +114,9 @@ object GitOps {
 
     // ---------- network ops ----------
 
-    fun fetch(e: RepoEntry, token: String) {
+    fun fetch(e: RepoEntry, token: String, remote: String = "origin") {
         open(e).use { g ->
-            Ssh.configure(g.fetch()).setRemoveDeletedRefs(true).setCredentialsProvider(creds(e.username, token)).call()
+            Ssh.configure(g.fetch()).setRemote(remote).setRemoveDeletedRefs(true).setCredentialsProvider(creds(e.username, token)).call()
         }
     }
 
@@ -130,10 +130,10 @@ object GitOps {
         }
     }
 
-    fun push(e: RepoEntry, token: String, force: Boolean) {
+    fun push(e: RepoEntry, token: String, force: Boolean, remote: String = "origin") {
         open(e).use { g ->
             val b = g.repository.branch
-            val res = Ssh.configure(g.push()).setRemote("origin")
+            val res = Ssh.configure(g.push()).setRemote(remote)
                 .setRefSpecs(RefSpec("refs/heads/$b:refs/heads/$b"))
                 .setForce(force)
                 .setCredentialsProvider(creds(e.username, token)).call()

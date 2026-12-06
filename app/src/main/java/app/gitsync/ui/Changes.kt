@@ -61,7 +61,7 @@ fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean, op
                             14, FontWeight.SemiBold, modifier = Modifier.weight(1f),
                         )
                         IconBtn(Icons.Default.MoreVert) {
-                            openSheet(SheetKind.Changes(e.id, msg.trim(), d.changes.map { it.path }, op.active) { msg = "" })
+                            openSheet(SheetKind.Changes(e.id, msg.trim(), d.changes.map { it.path }, d.changes.filter { it.kind == "untracked" }.map { it.path }, op.active) { msg = "" })
                         }
                     }
                     if (!op.rebasing) {

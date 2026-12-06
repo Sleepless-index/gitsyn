@@ -35,11 +35,14 @@ sealed interface SheetKind {
     data class Commit(val id: String, val sha: String) : SheetKind
     data object Add : SheetKind
     data class FileActions(val id: String, val path: String, val isDir: Boolean) : SheetKind
+    data class Remotes(val id: String) : SheetKind
+    data class Reflog(val id: String) : SheetKind
+    data class Rewrite(val id: String) : SheetKind
     data class History(val id: String, val path: String) : SheetKind
     data class Blame(val id: String, val path: String) : SheetKind
     data class Pull(val id: String) : SheetKind
     data class Push(val id: String) : SheetKind
-    data class Changes(val id: String, val message: String, val paths: List<String>, val inOperation: Boolean, val onStashed: () -> Unit) : SheetKind
+    data class Changes(val id: String, val message: String, val paths: List<String>, val untracked: List<String>, val inOperation: Boolean, val onStashed: () -> Unit) : SheetKind
 }
 
 @Composable
@@ -65,6 +68,9 @@ fun SheetHost(vm: AppViewModel, ui: UiState, kind: SheetKind?, set: (SheetKind?)
                     is SheetKind.Commit -> repo(k.id)?.let { CommitSheet(vm, it, k.sha, close) }
                     SheetKind.Add -> AddFileSheet(vm, set)
                     is SheetKind.FileActions -> repo(k.id)?.let { FileActionsSheet(vm, it, k, set) }
+                    is SheetKind.Remotes -> repo(k.id)?.let { RemotesSheet(vm, it, set) }
+                    is SheetKind.Reflog -> repo(k.id)?.let { ReflogSheet(vm, it, set) }
+                    is SheetKind.Rewrite -> repo(k.id)?.let { RewriteSheet(vm, it, set) }
                     is SheetKind.History -> repo(k.id)?.let { HistorySheet(vm, it, k.path, set) }
                     is SheetKind.Blame -> repo(k.id)?.let { BlameSheet(vm, it, k.path, set) }
                     is SheetKind.Pull -> repo(k.id)?.let { PullSheet(vm, it, close) }
@@ -145,6 +151,8 @@ fun RepoSettingsSheet(vm: AppViewModel, e: RepoEntry, set: (SheetKind?) -> Unit)
     var auto by remember(e.id) { mutableStateOf(e.autoSync) }
     var confirmRemove by remember { mutableStateOf(false) }
     var remote by remember(e.id) { mutableStateOf(e.remoteUrl) }
+    var aName by remember(e.id) { mutableStateOf(e.authorName) }
+    var aEmail by remember(e.id) { mutableStateOf(e.authorEmail) }
 
     BottomSheet({ set(null) }) {
         Txt("${e.owner.ifBlank { "local" }}/${e.name}", 18, FontWeight.Bold)
@@ -154,12 +162,16 @@ fun RepoSettingsSheet(vm: AppViewModel, e: RepoEntry, set: (SheetKind?) -> Unit)
             Field(user, { user = it }, "Username")
             Field(token, { token = it }, "Access token (leave empty to keep)", password = true)
         }
+        Field(aName, { aName = it }, "Author name (empty uses Settings)")
+        Field(aEmail, { aEmail = it }, "Author email (empty uses Settings)")
         SwitchRow("Auto sync", auto, sub = "Needs Auto sync turned on in Settings") { auto = it }
         ActionBtn("Save", Icons.Default.Check, filled = true, modifier = Modifier.fillMaxWidth()) {
-            vm.saveRepoSettings(e.id, user.trim(), token.ifBlank { null }, auto, remote)
+            vm.saveRepoSettings(e.id, user.trim(), token.ifBlank { null }, auto, remote, aName, aEmail)
             set(null)
         }
         ActionBtn("Tags", Icons.Default.Sell, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Tags(e.id)) }
+        ActionBtn("Remotes", Icons.Default.Cloud, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Remotes(e.id)) }
+        ActionBtn("Reflog", Icons.Default.RestorePage, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Reflog(e.id)) }
         ActionBtn("Remove project", Icons.Default.Delete, color = p.danger, modifier = Modifier.fillMaxWidth()) { confirmRemove = true }
     }
 

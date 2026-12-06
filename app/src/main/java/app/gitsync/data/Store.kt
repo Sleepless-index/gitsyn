@@ -39,6 +39,7 @@ class Store(ctx: Context) {
                 path = o.getString("path"), remoteUrl = o.optString("remoteUrl"),
                 branch = o.optString("branch", "main"), username = o.optString("username"),
                 autoSync = o.optBoolean("autoSync"), lastSynced = o.optLong("lastSynced"),
+                authorName = o.optString("authorName"), authorEmail = o.optString("authorEmail"),
             )
         }
     }
@@ -50,6 +51,7 @@ class Store(ctx: Context) {
                 put("id", it.id); put("name", it.name); put("owner", it.owner)
                 put("path", it.path); put("remoteUrl", it.remoteUrl); put("branch", it.branch)
                 put("username", it.username); put("autoSync", it.autoSync); put("lastSynced", it.lastSynced)
+                put("authorName", it.authorName); put("authorEmail", it.authorEmail)
             })
         }
         sp.edit().putString("repos", arr.toString()).apply()

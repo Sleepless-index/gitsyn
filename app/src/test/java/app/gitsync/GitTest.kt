@@ -5,6 +5,7 @@ import app.gitsync.git.Console
 import app.gitsync.git.FileTypes
 import app.gitsync.git.GitActions
 import app.gitsync.git.GitOps
+import app.gitsync.git.More
 import app.gitsync.git.Parts
 import app.gitsync.git.Ssh
 import app.gitsync.git.SshIdentity
@@ -131,6 +132,29 @@ class GitTest {
         val cmp = GitOps.commitDetail(e, "main", first, "x to main")
         assertEquals("x to main", cmp.title)
         assertTrue(cmp.files.any { it.path == "b.txt" })
+    }
+
+    @Test fun remotesRenameReflogCleanAndRewrite() {
+        val e = repo("more")
+        for (n in 2..4) { file(e, "f$n.txt").writeText("x$n\n"); GitActions.commit(e, listOf("f$n.txt"), "c$n", false, who) }
+        More.addRemote(e, "backup", "https://example.com/x.git")
+        assertEquals(listOf("backup"), More.remotes(e).map { it.name })
+        More.removeRemote(e, "backup")
+        assertTrue(More.remotes(e).isEmpty())
+        More.renameBranch(e, "main", "trunk")
+        assertEquals("trunk", GitActions.currentBranch(e))
+        assertTrue(More.reflog(e).isNotEmpty())
+        file(e, "junk.txt").writeText("j")
+        More.clean(e)
+        assertTrue(!file(e, "junk.txt").exists())
+        // squash c4 into c3, drop c2
+        val log = GitOps.log(e, 10) // c4 c3 c2 first
+        val c4 = log[0].sha; val c3 = log[1].sha; val c2 = log[2].sha
+        More.rewrite(e, listOf(c4, c3, c2), listOf(app.gitsync.git.RewriteStep(c3, "pick"), app.gitsync.git.RewriteStep(c4, "squash")), who)
+        val after = GitOps.log(e, 10).map { it.message.trim() }
+        assertEquals(2, after.size - 1) // squashed pair + first
+        assertTrue(!file(e, "f2.txt").exists())
+        assertTrue(file(e, "f4.txt").exists())
     }
 
     @Test fun formatPatchThenAm() {

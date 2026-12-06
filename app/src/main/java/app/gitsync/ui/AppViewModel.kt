@@ -197,11 +197,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (b != e.branch) store.updateRepo(id) { it.copy(branch = b) }
     }
 
-    private fun author() = _ui.value.prefs.let { ident(it.authorName, it.authorEmail) }
+    private fun author(e: RepoEntry? = null) = _ui.value.prefs.let { ident(e?.nameFor(it) ?: it.authorName, e?.emailFor(it) ?: it.authorEmail) }
 
     /** Runs any git action against a repo with the stored token and configured author. */
     fun op(id: String, action: String, block: (RepoEntry, String, PersonIdent) -> String) =
-        runOp(id, action) { e, t -> block(e, t, author()) }
+        runOp(id, action) { e, t -> block(e, t, author(e)) }
 
     fun commitFiles(id: String, paths: List<String>, message: String, amend: Boolean, thenPush: Boolean, parts: Map<String, Set<Int>> = emptyMap()) =
         op(id, "Commit") { e, t, who ->
@@ -218,7 +218,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(busy = it.busy + id) }
         viewModelScope.launch(Dispatchers.IO) {
             val entry = try {
-                val out = Console.run(e, store.token(id), author(), line)
+                val out = Console.run(e, store.token(id), author(e), line)
                 syncBranch(id)
                 ConsoleEntry(line, out.take(60_000), true)
             } catch (t: Throwable) {
@@ -269,14 +269,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun sync(id: String) = runOp(id, "Sync") { e, t ->
         val p = _ui.value.prefs
-        val m = GitOps.sync(e, t, p.authorName, p.authorEmail)
+        val m = GitOps.sync(e, t, e.nameFor(p), e.emailFor(p))
         store.updateRepo(id) { it.copy(lastSynced = System.currentTimeMillis()) }
         m
     }
 
     fun commit(id: String, message: String, thenPush: Boolean) = runOp(id, "Commit") { e, t ->
         val p = _ui.value.prefs
-        if (!GitOps.commitAll(e, message, p.authorName, p.authorEmail)) "Nothing to commit"
+        if (!GitOps.commitAll(e, message, e.nameFor(p), e.emailFor(p))) "Nothing to commit"
         else if (thenPush) { GitOps.push(e, t, false); "Committed and pushed" }
         else "Committed"
     }
@@ -420,7 +420,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun saveRepoSettings(id: String, user: String, token: String?, autoSync: Boolean, remote: String) {
+    fun saveRepoSettings(id: String, user: String, token: String?, autoSync: Boolean, remote: String, name: String = "", email: String = "") {
         viewModelScope.launch(Dispatchers.IO) {
             val e = repo(id) ?: return@launch
             val url = remote.trim()
@@ -429,7 +429,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     .onSuccess { store.updateRepo(id) { it.copy(remoteUrl = url, owner = parseUrl(url).first) } }
                     .onFailure { toast("Couldn't set remote: ${it.message}") }
             }
-            store.updateRepo(id) { it.copy(username = user, autoSync = autoSync) }
+            store.updateRepo(id) { it.copy(username = user, autoSync = autoSync, authorName = name.trim(), authorEmail = email.trim()) }
             if (token != null) { store.setToken(id, token); authFailed.remove(id) }
             reloadRepos()
             refreshAll()

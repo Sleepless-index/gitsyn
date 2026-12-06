@@ -18,6 +18,7 @@ import app.gitsync.data.BlameLine
 import app.gitsync.data.RepoEntry
 import app.gitsync.git.GitActions
 import app.gitsync.git.GitOps
+import app.gitsync.git.More
 import app.gitsync.git.Parts
 import app.gitsync.git.StashItem
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,6 +47,7 @@ fun BranchSheet(vm: AppViewModel, e: RepoEntry, onDismiss: () -> Unit) {
     val p = pal()
     var query by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf<Ask?>(null) }
@@ -63,13 +65,20 @@ fun BranchSheet(vm: AppViewModel, e: RepoEntry, onDismiss: () -> Unit) {
         footer = {
             if (creating) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field(name, { name = it }, "Branch name", Modifier.weight(1f), mono = true)
-                ActionBtn("Create", filled = true, enabled = name.isNotBlank()) {
+                val from = renaming
+                ActionBtn(if (from != null) "Rename" else "Create", filled = true, enabled = name.isNotBlank()) {
                     val n = name.trim()
-                    vm.op(e.id, "Branch") { r, _, _ -> GitActions.createBranch(r, n) }
+                    if (from != null) vm.op(e.id, "Rename branch") { r, _, _ -> More.renameBranch(r, from, n) }
+                    else vm.op(e.id, "Branch") { r, _, _ -> GitActions.createBranch(r, n) }
                     onDismiss()
                 }
-            } else ActionBtn("New branch", Icons.Default.Add, filled = true, modifier = Modifier.fillMaxWidth()) {
-                name = query.trim(); creating = true
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionBtn("New branch", Icons.Default.Add, filled = true, modifier = Modifier.weight(1f)) {
+                    name = query.trim(); creating = true
+                }
+                ActionBtn("Rename ${e.branch}", Icons.Default.Edit, modifier = Modifier.weight(1f)) {
+                    name = e.branch; renaming = e.branch; creating = true
+                }
             }
         },
     ) {
@@ -106,6 +115,9 @@ fun BranchSheet(vm: AppViewModel, e: RepoEntry, onDismiss: () -> Unit) {
                             }
                             ActionBtn("Compare with ${e.branch}", Icons.Default.CompareArrows, modifier = Modifier.fillMaxWidth()) {
                                 vm.openCommit(e.branch, rev, "${b.name} to ${e.branch}"); onDismiss()
+                            }
+                            if (local) ActionBtn("Rename", Icons.Default.Edit, modifier = Modifier.fillMaxWidth()) {
+                                name = b.name; renaming = b.name; creating = true
                             }
                             ActionBtn(if (local) "Delete" else "Delete on remote", Icons.Default.Delete, color = p.danger, modifier = Modifier.fillMaxWidth()) {
                                 ask = if (local) Ask("Delete ${b.name}?", "Commits only on this branch are lost.", "Delete") {
@@ -276,12 +288,12 @@ fun BlameSheet(vm: AppViewModel, e: RepoEntry, path: String, set: (SheetKind?) -
                 val first = i == 0 || list[i - 1].sha != l.sha
                 Row(
                     Modifier.fillMaxWidth().background(if (shades[i]) p.accent.copy(alpha = 0.07f) else Color.Transparent)
-                        .clickable { vm.openCommit(l.sha); set(null) }.padding(vertical = 1.dp),
+                        .clickable(enabled = l.sha.isNotEmpty()) { vm.openCommit(l.sha); set(null) }.padding(vertical = 1.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
                     Column(Modifier.width(92.dp).padding(horizontal = 6.dp)) {
                         if (first) {
-                            Txt(l.sha.take(7), 10, color = p.accent, mono = true, maxLines = 1)
+                            Txt(l.sha.take(7).ifEmpty { "-------" }, 10, color = p.accent, mono = true, maxLines = 1)
                             Txt(l.author, 10, color = p.muted, maxLines = 1)
                         }
                     }
