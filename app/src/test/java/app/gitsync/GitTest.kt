@@ -152,7 +152,7 @@ class GitTest {
         val c4 = log[0].sha; val c3 = log[1].sha; val c2 = log[2].sha
         More.rewrite(e, listOf(c4, c3, c2), listOf(app.gitsync.git.RewriteStep(c3, "pick"), app.gitsync.git.RewriteStep(c4, "squash")), who)
         val after = GitOps.log(e, 10).map { it.message.trim() }
-        assertEquals(2, after.size - 1) // squashed pair + first
+        assertEquals(2, after.size) // first + the squashed pair
         assertTrue(!file(e, "f2.txt").exists())
         assertTrue(file(e, "f4.txt").exists())
     }
