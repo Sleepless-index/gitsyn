@@ -186,11 +186,35 @@ object GitOps {
         }
     }
 
-    fun commitDetail(e: RepoEntry, sha: String): CommitDetail = open(e).use { g ->
+    /** Commits whose message, author, email or id contain [query]. */
+    fun search(e: RepoEntry, query: String, max: Int = 300): List<CommitItem> = open(e).use { g ->
+        val q = query.trim().lowercase()
+        try {
+            g.log().call().asSequence().filter {
+                it.fullMessage.lowercase().contains(q) || it.authorIdent.name.lowercase().contains(q) ||
+                    it.authorIdent.emailAddress.lowercase().contains(q) || it.name.startsWith(q)
+            }.take(max).map { toItem(it) }.toList()
+        } catch (ex: NoHeadException) {
+            emptyList()
+        }
+    }
+
+    /** Commits that touched [path]. */
+    fun fileLog(e: RepoEntry, path: String, max: Int = 200): List<CommitItem> = open(e).use { g ->
+        try {
+            g.log().addPath(path).setMaxCount(max).call().map { toItem(it) }
+        } catch (ex: NoHeadException) {
+            emptyList()
+        }
+    }
+
+    /** Changes of [sha], or everything that differs between [base] and [sha]. */
+    fun commitDetail(e: RepoEntry, sha: String, base: String? = null, title: String? = null): CommitDetail = open(e).use { g ->
         val repo = g.repository
         RevWalk(repo).use { rw ->
-            val c = rw.parseCommit(repo.resolve(sha))
-            val parent = c.parents.firstOrNull()?.let { rw.parseCommit(it.id) }
+            val c = rw.parseCommit(repo.resolve(sha) ?: error("Unknown revision $sha"))
+            val parent = if (base != null) rw.parseCommit(repo.resolve(base) ?: error("Unknown revision $base"))
+            else c.parents.firstOrNull()?.let { rw.parseCommit(it.id) }
             val out = ByteArrayOutputStream()
             val files = ArrayList<FileDiff>()
             DiffFormatter(out).use { df ->
@@ -206,7 +230,7 @@ object GitOps {
                     files += FileDiff(path, body.count { it.startsWith("+") }, body.count { it.startsWith("-") }, body.take(400))
                 }
             }
-            CommitDetail(toItem(c), files)
+            CommitDetail(toItem(c), files, title)
         }
     }
 

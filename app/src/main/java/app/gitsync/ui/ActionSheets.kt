@@ -115,6 +115,10 @@ fun FileActionsSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.FileActions, s
                     SheetRow(Icons.Default.Visibility, "Open") { vm.openPath(k.path); set(null) }
                     SheetRow(Icons.Default.Edit, "Edit") { vm.openPath(k.path, edit = true); set(null) }
                 }
+                if (!k.isDir) {
+                    SheetRow(Icons.Default.History, "History") { set(SheetKind.History(e.id, k.path)) }
+                    SheetRow(Icons.Default.Person, "Blame") { set(SheetKind.Blame(e.id, k.path)) }
+                }
                 SheetRow(Icons.Default.DriveFileRenameOutline, "Rename") { text = name; mode = "rename" }
                 SheetRow(Icons.Default.DriveFileMove, "Move") { text = k.path.substringBeforeLast('/', ""); mode = "move" }
                 SheetRow(Icons.Default.Delete, "Delete", sub = if (k.isDir) "Removes the folder and everything in it" else null, danger = true) { deleting = true }

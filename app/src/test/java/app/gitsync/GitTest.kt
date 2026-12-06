@@ -5,6 +5,7 @@ import app.gitsync.git.Console
 import app.gitsync.git.FileTypes
 import app.gitsync.git.GitActions
 import app.gitsync.git.GitOps
+import app.gitsync.git.Parts
 import app.gitsync.git.Ssh
 import app.gitsync.git.SshIdentity
 import app.gitsync.git.ident
@@ -95,6 +96,41 @@ class GitTest {
         assertTrue(GitOps.changes(e).isEmpty())
         git(e, "revert HEAD")
         assertEquals("one\ntwo\nthree\n", file(e, "a.txt").readText())
+    }
+
+    @Test fun partsBlameSearchAndCompare() {
+        val e = repo("parts")
+        val base = (1..12).joinToString("") { "line $it\n" }
+        file(e, "b.txt").writeText(base)
+        GitActions.commit(e, listOf("b.txt"), "add b", false, who)
+        // two separate edits: line 2 at the top, line 11 at the bottom
+        file(e, "b.txt").writeText(base.replace("line 2\n", "line 2 changed\n").replace("line 11\n", "line 11 changed\n"))
+        val hunks = Parts.hunks(e, "b.txt")
+        assertEquals(2, hunks.size)
+        assertTrue(hunks[0].lines.contains("+line 2 changed"))
+        // commit only the first edit
+        GitActions.commit(e, listOf("b.txt"), "top only", false, who, mapOf("b.txt" to setOf(0)))
+        val committed = Git.open(File(e.path)).use { g ->
+            String(g.repository.open(g.repository.resolve("HEAD:b.txt")).bytes)
+        }
+        assertTrue(committed.contains("line 2 changed"))
+        assertTrue(committed.contains("line 11\n"))
+        // the second edit is still waiting in the working tree
+        assertTrue(file(e, "b.txt").readText().contains("line 11 changed"))
+        assertEquals(1, Parts.hunks(e, "b.txt").size)
+
+        val blame = Parts.blame(e, "b.txt")
+        assertEquals(12, blame.size)
+        assertTrue(blame[1].sha != blame[0].sha)
+
+        assertEquals(listOf("top only", "add b"), GitOps.fileLog(e, "b.txt").map { it.message })
+        assertEquals(listOf("add b"), GitOps.search(e, "add b").map { it.message })
+        assertEquals(1, GitOps.search(e, "TESTER").count { it.message == "first" })
+
+        val first = GitOps.log(e, 10).last().sha
+        val cmp = GitOps.commitDetail(e, "main", first, "x to main")
+        assertEquals("x to main", cmp.title)
+        assertTrue(cmp.files.any { it.path == "b.txt" })
     }
 
     @Test fun formatPatchThenAm() {

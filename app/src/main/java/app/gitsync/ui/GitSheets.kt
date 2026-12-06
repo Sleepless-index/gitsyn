@@ -14,10 +14,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.gitsync.data.BlameLine
 import app.gitsync.data.RepoEntry
 import app.gitsync.git.GitActions
 import app.gitsync.git.GitOps
+import app.gitsync.git.Parts
 import app.gitsync.git.StashItem
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -97,6 +103,9 @@ fun BranchSheet(vm: AppViewModel, e: RepoEntry, onDismiss: () -> Unit) {
                             }
                             ActionBtn("Rebase ${e.branch} onto this", Icons.Default.LowPriority, modifier = Modifier.fillMaxWidth()) {
                                 vm.op(e.id, "Rebase") { r, _, who -> GitActions.rebase(r, rev, who) }; onDismiss()
+                            }
+                            ActionBtn("Compare with ${e.branch}", Icons.Default.CompareArrows, modifier = Modifier.fillMaxWidth()) {
+                                vm.openCommit(e.branch, rev, "${b.name} to ${e.branch}"); onDismiss()
                             }
                             ActionBtn(if (local) "Delete" else "Delete on remote", Icons.Default.Delete, color = p.danger, modifier = Modifier.fillMaxWidth()) {
                                 ask = if (local) Ask("Delete ${b.name}?", "Commits only on this branch are lost.", "Delete") {
@@ -202,6 +211,9 @@ fun CommitSheet(vm: AppViewModel, e: RepoEntry, sha: String, onDismiss: () -> Un
                 vm.op(e.id, "Revert") { r, _, who -> GitActions.revert(r, sha, who) }; vm.closeCommit(); onDismiss()
             }
         }
+        ActionBtn("Compare with ${e.branch}", Icons.Default.CompareArrows, modifier = Modifier.fillMaxWidth()) {
+            vm.openCommit(e.branch, sha, "$short to ${e.branch}"); onDismiss()
+        }
         ActionBtn("Export as .patch", Icons.Default.Download, modifier = Modifier.fillMaxWidth()) { export.launch("$short.patch") }
         Field(name, { name = it }, "Name for a new branch or tag", mono = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -223,4 +235,60 @@ fun CommitSheet(vm: AppViewModel, e: RepoEntry, sha: String, onDismiss: () -> Un
         Txt("Soft and mixed keep your files. Hard overwrites them.", 11, color = p.muted)
     }
     AskDialog(ask) { ask = null }
+}
+
+@Composable
+fun HistorySheet(vm: AppViewModel, e: RepoEntry, path: String, set: (SheetKind?) -> Unit) {
+    val p = pal()
+    val list = loaded(path) { GitOps.fileLog(e, path) }
+    BottomSheet({ set(null) }, tall = (list?.size ?: 0) > 5) {
+        Txt(path.substringAfterLast('/'), 20, FontWeight.Bold, mono = true, maxLines = 1)
+        if (list == null) Txt("Loading…", 13, color = p.muted)
+        else if (list.isEmpty()) Txt("No commits touched this file", 13, color = p.muted)
+        list?.forEach { c ->
+            SheetRow(Icons.Default.History, c.message, sub = "${c.author} · ${ago(c.time)} · ${c.shortSha}") {
+                vm.openCommit(c.sha); set(null)
+            }
+        }
+    }
+}
+
+@Composable
+fun BlameSheet(vm: AppViewModel, e: RepoEntry, path: String, set: (SheetKind?) -> Unit) {
+    val p = pal()
+    val result by produceState<Result<List<BlameLine>>?>(null, path) {
+        value = withContext(Dispatchers.IO) { runCatching { Parts.blame(e, path) } }
+    }
+    val list = result?.getOrNull()
+    // each block of lines from one commit gets the same tint, neighbours alternate
+    val shades = remember(list) {
+        var on = false
+        list.orEmpty().mapIndexed { i, l -> if (i > 0 && list!![i - 1].sha != l.sha) on = !on; on }
+    }
+    BottomSheet(
+        { set(null) }, tall = true, scroll = false,
+        header = { Txt(path.substringAfterLast('/'), 20, FontWeight.Bold, mono = true, maxLines = 1) },
+    ) {
+        if (result == null) Txt("Loading…", 13, color = p.muted)
+        else if (list == null) Txt(result!!.exceptionOrNull()?.message ?: "Blame failed", 13, color = p.muted)
+        else LazyColumn(Modifier.fillMaxSize()) {
+            itemsIndexed(list) { i, l ->
+                val first = i == 0 || list[i - 1].sha != l.sha
+                Row(
+                    Modifier.fillMaxWidth().background(if (shades[i]) p.accent.copy(alpha = 0.07f) else Color.Transparent)
+                        .clickable { vm.openCommit(l.sha); set(null) }.padding(vertical = 1.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(Modifier.width(92.dp).padding(horizontal = 6.dp)) {
+                        if (first) {
+                            Txt(l.sha.take(7), 10, color = p.accent, mono = true, maxLines = 1)
+                            Txt(l.author, 10, color = p.muted, maxLines = 1)
+                        }
+                    }
+                    Txt("${l.number}", 10, color = p.muted, mono = true, modifier = Modifier.width(32.dp))
+                    Txt(l.text, 11, mono = true, softWrap = false, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
 }

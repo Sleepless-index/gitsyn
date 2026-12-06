@@ -246,14 +246,17 @@ object GitActions {
     }
 
     /** Commits just [paths] (everything while a merge is being concluded). */
-    fun commit(e: RepoEntry, paths: List<String>, message: String, amend: Boolean, who: PersonIdent): Boolean = git(e) { g ->
+    fun commit(
+        e: RepoEntry, paths: List<String>, message: String, amend: Boolean, who: PersonIdent,
+        parts: Map<String, Set<Int>> = emptyMap(),
+    ): Boolean = git(e) { g ->
         val state = g.repository.repositoryState
         val concluding = state != RepositoryState.SAFE
         require(g.status().call().conflicting.isEmpty()) { "Resolve conflicts first" }
         if (paths.isEmpty() && !amend && !concluding) return@git false
         // start from HEAD so only the selected files end up in the commit
         if (!concluding && g.repository.resolve(Constants.HEAD) != null) g.reset().setMode(ResetType.MIXED).call()
-        paths.forEach { stage(g, it) }
+        paths.forEach { p -> parts[p]?.let { Parts.stage(g, p, it) } ?: stage(g, p) }
         val cmd = g.commit().setCommitter(who).setAmend(amend)
         if (message.isNotBlank()) cmd.setMessage(message)
         else if (amend) cmd.setMessage(commitOf(g.repository, Constants.HEAD).fullMessage)

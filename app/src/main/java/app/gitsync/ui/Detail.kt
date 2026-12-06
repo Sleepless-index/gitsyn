@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import app.gitsync.data.*
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -387,7 +388,18 @@ private fun Stat(icon: androidx.compose.ui.graphics.vector.ImageVector, value: S
 private fun CommitsTab(vm: AppViewModel, d: DetailState) {
     val p = pal()
     val dayFmt = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
+    var query by remember(d.repoId) { mutableStateOf("") }
+    val found by produceState<List<CommitItem>?>(null, query) {
+        if (query.isBlank()) value = null else { delay(300); value = vm.searchCommits(query) }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(key = "search") { Field(query, { query = it }, "Search commits") }
+        if (query.isNotBlank()) {
+            if (found == null) item { Txt("Searching…", 13, color = p.muted, modifier = Modifier.padding(8.dp)) }
+            else if (found!!.isEmpty()) item { Txt("No matching commits", 13, color = p.muted, modifier = Modifier.padding(8.dp)) }
+            else items(found!!, key = { "s_" + it.sha }) { c -> CommitCard(vm, c) }
+            return@LazyColumn
+        }
         if (d.commits.isEmpty()) item { Txt(if (d.loading) "Loading…" else "No commits yet.", 13, color = p.muted, modifier = Modifier.padding(8.dp)) }
         var group = ""
         d.commits.forEach { c ->
@@ -401,18 +413,7 @@ private fun CommitsTab(vm: AppViewModel, d: DetailState) {
                     }
                 }
             }
-            item(key = c.sha) {
-                GCard(Modifier.fillMaxWidth(), onClick = { vm.openCommit(c.sha) }) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Avatar(vm, c, 32)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Txt(c.message, 14, FontWeight.SemiBold, maxLines = 2)
-                            Txt("${c.author} authored ${ago(c.time)}", 12, color = p.muted, maxLines = 1)
-                        }
-                        BranchChip(c.shortSha)
-                    }
-                }
-            }
+            item(key = c.sha) { CommitCard(vm, c) }
         }
         if (d.moreCommits && d.commits.isNotEmpty()) item(key = "more") {
             // reaching the end of the list asks for the next page
@@ -420,6 +421,21 @@ private fun CommitsTab(vm: AppViewModel, d: DetailState) {
             Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = p.accent)
             }
+        }
+    }
+}
+
+@Composable
+private fun CommitCard(vm: AppViewModel, c: CommitItem) {
+    val p = pal()
+    GCard(Modifier.fillMaxWidth(), onClick = { vm.openCommit(c.sha) }) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Avatar(vm, c, 32)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Txt(c.message, 14, FontWeight.SemiBold, maxLines = 2)
+                Txt("${c.author} authored ${ago(c.time)}", 12, color = p.muted, maxLines = 1)
+            }
+            BranchChip(c.shortSha)
         }
     }
 }
@@ -435,13 +451,16 @@ private fun CommitDetailView(vm: AppViewModel, cd: CommitDetail, onActions: () -
         item {
             GCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Txt(cd.commit.message, 16, FontWeight.SemiBold)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Avatar(vm, cd.commit, 24)
-                        Txt("${cd.commit.author} authored ${ago(cd.commit.time)}", 12, color = p.muted)
+                    if (cd.title != null) Txt("Compare ${cd.title}", 16, FontWeight.SemiBold)
+                    else {
+                        Txt(cd.commit.message, 16, FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Avatar(vm, cd.commit, 24)
+                            Txt("${cd.commit.author} authored ${ago(cd.commit.time)}", 12, color = p.muted)
+                        }
+                        Txt(cd.commit.sha, 11, color = p.muted, mono = true)
+                        ActionBtn("Commit actions", Icons.Default.MoreHoriz, modifier = Modifier.fillMaxWidth(), onClick = onActions)
                     }
-                    Txt(cd.commit.sha, 11, color = p.muted, mono = true)
-                    ActionBtn("Commit actions", Icons.Default.MoreHoriz, modifier = Modifier.fillMaxWidth(), onClick = onActions)
                 }
             }
         }

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.gitsync.data.ChangeItem
+import app.gitsync.data.Hunk
 import app.gitsync.data.RepoEntry
 import app.gitsync.git.GitActions
 
@@ -27,11 +28,13 @@ fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean, op
     var discarding by remember { mutableStateOf<List<String>?>(null) }
     val op = d.opState
     val conflicts = d.changes.count { it.kind == "conflict" }
-    val selected = d.changes.map { it.path }.filter { op.active || it !in skipped }
+    // files committed in part: the numbers of the changes chosen inside them
+    var parts by remember(e.id) { mutableStateOf(emptyMap<String, Set<Int>>()) }
+    val selected = d.changes.map { it.path }.filter { op.active || (it !in skipped && parts[it]?.isEmpty() != true) }
 
     fun commit(push: Boolean) {
-        vm.commitFiles(e.id, selected, msg.trim(), amend, push)
-        msg = ""; amend = false; skipped = emptySet()
+        vm.commitFiles(e.id, selected, msg.trim(), amend, push, parts.filterKeys { it in selected })
+        msg = ""; amend = false; skipped = emptySet(); parts = emptyMap()
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -79,7 +82,12 @@ fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean, op
                 vm, e, c, busy,
                 checked = c.path in selected,
                 selectable = !op.active,
-                onCheck = { on -> skipped = if (on) skipped - c.path else skipped + c.path },
+                onCheck = { on ->
+                    skipped = if (on) skipped - c.path else skipped + c.path
+                    if (on && parts[c.path]?.isEmpty() == true) parts = parts - c.path
+                },
+                parts = parts[c.path],
+                onParts = { s -> parts = if (s == null) parts - c.path else parts + (c.path to s) },
                 onDiscard = { discarding = listOf(c.path) },
             )
         }
@@ -99,6 +107,7 @@ fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean, op
 private fun ChangeRow(
     vm: AppViewModel, e: RepoEntry, c: ChangeItem, busy: Boolean,
     checked: Boolean, selectable: Boolean, onCheck: (Boolean) -> Unit, onDiscard: () -> Unit,
+    parts: Set<Int>?, onParts: (Set<Int>?) -> Unit,
 ) {
     val p = pal()
     var open by remember(c.path) { mutableStateOf(false) }
@@ -130,8 +139,26 @@ private fun ChangeRow(
                 }
             }
             val lines by produceState<List<String>?>(null, c.path, c.kind) { value = vm.diffFor(c.path) }
+            val hunks by produceState(emptyList<Hunk>(), c.path, c.kind) { value = if (c.kind == "modified") vm.hunks(c.path) else emptyList() }
             HorizontalDivider(color = p.border)
-            if (lines == null) Txt("Loading…", 12, color = p.muted, modifier = Modifier.padding(12.dp))
+            if (hunks.size > 1 && selectable) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    if (parts == null) ActionBtn("Choose parts", Icons.Default.Checklist) { onParts(hunks.map { it.index }.toSet()) }
+                    else ActionBtn("Whole file", Icons.Default.InsertDriveFile) { onParts(null) }
+                }
+            }
+            if (parts != null && hunks.isNotEmpty()) {
+                hunks.forEach { h ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            h.index in parts, { on -> onParts(if (on) parts + h.index else parts - h.index) },
+                            colors = CheckboxDefaults.colors(checkedColor = p.accent),
+                        )
+                        Txt(h.header, 11, color = p.accent, mono = true)
+                    }
+                    DiffLines(h.lines, c.path)
+                }
+            } else if (lines == null) Txt("Loading…", 12, color = p.muted, modifier = Modifier.padding(12.dp))
             else DiffLines(lines!!, c.path)
         }
     }

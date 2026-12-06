@@ -13,6 +13,7 @@ import app.gitsync.git.Console
 import app.gitsync.git.FileDoc
 import app.gitsync.git.GitActions
 import app.gitsync.git.GitOps
+import app.gitsync.git.Parts
 import app.gitsync.git.RepoFiles
 import app.gitsync.git.RepoOpState
 import app.gitsync.git.Ssh
@@ -202,9 +203,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun op(id: String, action: String, block: (RepoEntry, String, PersonIdent) -> String) =
         runOp(id, action) { e, t -> block(e, t, author()) }
 
-    fun commitFiles(id: String, paths: List<String>, message: String, amend: Boolean, thenPush: Boolean) =
+    fun commitFiles(id: String, paths: List<String>, message: String, amend: Boolean, thenPush: Boolean, parts: Map<String, Set<Int>> = emptyMap()) =
         op(id, "Commit") { e, t, who ->
-            if (!GitActions.commit(e, paths, message, amend, who)) "Nothing to commit"
+            if (!GitActions.commit(e, paths, message, amend, who, parts)) "Nothing to commit"
             else if (thenPush) { GitOps.push(e, t, false); "Committed and pushed" }
             else if (amend) "Amended" else "Committed"
         }
@@ -543,10 +544,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         true
     }
 
-    fun openCommit(sha: String) {
+    suspend fun hunks(path: String): List<Hunk> {
+        val e = _d.value.repoId?.let { repo(it) } ?: return emptyList()
+        return withContext(Dispatchers.IO) { runCatching { Parts.hunks(e, path) }.getOrDefault(emptyList()) }
+    }
+
+    suspend fun searchCommits(query: String): List<CommitItem> {
+        val e = _d.value.repoId?.let { repo(it) } ?: return emptyList()
+        return withContext(Dispatchers.IO) { runCatching { GitOps.search(e, query) }.getOrDefault(emptyList()) }
+    }
+
+    /** Opens the changes of [sha], or what differs between [base] and [sha]. */
+    fun openCommit(sha: String, base: String? = null, title: String? = null) {
         val e = _d.value.repoId?.let { repo(it) } ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { GitOps.commitDetail(e, sha) }
+            runCatching { GitOps.commitDetail(e, sha, base, title) }
                 .onSuccess { c -> _d.update { it.copy(commit = c) } }
                 .onFailure { toast("Couldn't load commit: ${it.message}") }
         }

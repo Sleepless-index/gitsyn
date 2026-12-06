@@ -200,6 +200,7 @@ fun BottomSheet(
     header: (@Composable ColumnScope.() -> Unit)? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     tall: Boolean = false,
+    scroll: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = pal()
@@ -245,7 +246,7 @@ fun BottomSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp), content = header,
             )
             Column(
-                Modifier.weight(1f, fill = tall).fillMaxWidth().verticalScroll(rememberScrollState())
+                Modifier.weight(1f, fill = tall).fillMaxWidth().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                     .padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
             )

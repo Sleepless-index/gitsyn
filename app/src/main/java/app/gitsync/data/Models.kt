@@ -66,7 +66,12 @@ data class CloneProgress(
 
 data class FileDiff(val path: String, val added: Int, val removed: Int, val lines: List<String>)
 
-data class CommitDetail(val commit: CommitItem, val files: List<FileDiff>)
+data class CommitDetail(val commit: CommitItem, val files: List<FileDiff>, val title: String? = null)
+
+/** One separate change inside a file, so parts of a file can be committed. */
+data class Hunk(val index: Int, val header: String, val lines: List<String>)
+
+data class BlameLine(val number: Int, val sha: String, val author: String, val time: Long, val text: String)
 
 data class RepoMeta(
     val commits: Int,
