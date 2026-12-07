@@ -397,30 +397,3 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Txt(text.uppercase(), 11, FontWeight.Bold, pal().muted, modifier = modifier.padding(start = 4.dp, top = 8.dp))
 }
-
-class Act(val icon: ImageVector, val label: String, val danger: Boolean = false, val enabled: Boolean = true, val onClick: () -> Unit)
-
-/** Actions as tiles, three to a row, instead of one long list. */
-@Composable
-fun ActionGrid(items: List<Act>, columns: Int = 3) {
-    val p = pal()
-    val shape = RoundedCornerShape(12.dp)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.chunked(columns).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { a ->
-                    Column(
-                        Modifier.weight(1f).height(80.dp).alpha(if (a.enabled) 1f else 0.4f).clip(shape).background(p.bgRaised)
-                            .border(1.dp, p.border, shape).clickable(enabled = a.enabled, onClick = a.onClick).padding(horizontal = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(a.icon, null, Modifier.size(22.dp), tint = if (a.danger) p.danger else p.accent)
-                        Spacer(Modifier.height(6.dp))
-                        Txt(a.label, 12, FontWeight.Medium, if (a.danger) p.danger else p.text, maxLines = 2, align = TextAlign.Center)
-                    }
-                }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}

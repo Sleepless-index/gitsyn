@@ -359,7 +359,7 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
             }
         }
 
-        Txt("GitSYN 0.7.4", 12, color = p.muted, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+        Txt("GitSYN 0.7.5", 12, color = p.muted, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
         Spacer(Modifier.height(LocalNavSpace.current))
     }
 }

@@ -22,13 +22,9 @@ fun AddFileSheet(vm: AppViewModel, set: (SheetKind?) -> Unit) {
     }
     BottomSheet({ set(null) }) {
         Txt("Add", 20, FontWeight.Bold)
-        ActionGrid(
-            listOf(
-                Act(Icons.Default.NoteAdd, "New file") { set(SheetKind.NewItem(false)) },
-                Act(Icons.Default.CreateNewFolder, "New folder") { set(SheetKind.NewItem(true)) },
-                Act(Icons.Default.FileUpload, "Upload") { picker.launch("*/*") },
-            ),
-        )
+        SheetRow(Icons.Default.NoteAdd, "New file") { set(SheetKind.NewItem(false)) }
+        SheetRow(Icons.Default.FileUpload, "Upload files") { picker.launch("*/*") }
+        SheetRow(Icons.Default.CreateNewFolder, "New directory") { set(SheetKind.NewItem(true)) }
     }
 }
 
@@ -78,20 +74,16 @@ fun ChangesSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.Changes, busy: Boo
     }
     BottomSheet({ set(null) }) {
         Txt("Changes", 20, FontWeight.Bold)
-        ActionGrid(
-            listOf(
-                Act(Icons.Default.Inventory2, "Stash changes", enabled = dirty && !busy) {
-                    val m = k.message
-                    vm.op(e.id, "Stash") { r, _, who -> GitActions.stash(r, m, who) }
-                    k.onStashed(); set(null)
-                },
-                Act(Icons.Default.Layers, "Stashes", enabled = !busy) { set(SheetKind.Stash(e.id)) },
-                Act(Icons.Default.Description, "Apply patch", enabled = !busy) { patchPicker.launch(arrayOf("*/*")) },
-                Act(Icons.Default.Edit, "Rewrite commits", enabled = !k.inOperation && !busy) { set(SheetKind.Rewrite(e.id)) },
-                Act(Icons.Default.CleaningServices, "Remove untracked", danger = true, enabled = !k.inOperation && !busy) { cleaning = true },
-                Act(Icons.Default.Delete, "Discard all", danger = true, enabled = dirty && !busy) { discarding = true },
-            ),
-        )
+        SheetRow(Icons.Default.Inventory2, "Stash changes", enabled = dirty && !busy) {
+            val m = k.message
+            vm.op(e.id, "Stash") { r, _, who -> GitActions.stash(r, m, who) }
+            k.onStashed(); set(null)
+        }
+        SheetRow(Icons.Default.Layers, "Stashes", enabled = !busy) { set(SheetKind.Stash(e.id)) }
+        SheetRow(Icons.Default.Edit, "Rewrite recent commits", enabled = !k.inOperation && !busy) { set(SheetKind.Rewrite(e.id)) }
+        SheetRow(Icons.Default.Description, "Apply patch file", enabled = !busy) { patchPicker.launch(arrayOf("*/*")) }
+        SheetRow(Icons.Default.Delete, "Discard all changes", danger = true, enabled = dirty && !busy) { discarding = true }
+        SheetRow(Icons.Default.CleaningServices, "Remove untracked files", danger = true, enabled = !k.inOperation && !busy) { cleaning = true }
     }
     if (cleaning) {
         val untracked = k.untracked
@@ -134,22 +126,19 @@ fun FileActionsSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.FileActions, s
                 }
             }
             else -> {
-                val file = java.io.File(e.path, k.path)
-                ActionGrid(
-                    buildList {
-                        if (!k.isDir) {
-                            add(Act(Icons.Default.Visibility, "Open") { vm.openPath(k.path); set(null) })
-                            add(Act(Icons.Default.Edit, "Edit") { vm.openPath(k.path, edit = true); set(null) })
-                            add(Act(Icons.Default.OpenInNew, "Open with") { sendFile(ctx, file, false); set(null) })
-                            add(Act(Icons.Default.Share, "Share") { sendFile(ctx, file, true); set(null) })
-                            add(Act(Icons.Default.History, "History") { set(SheetKind.History(e.id, k.path)) })
-                            add(Act(Icons.Default.Person, "Blame") { set(SheetKind.Blame(e.id, k.path)) })
-                        }
-                        add(Act(Icons.Default.DriveFileRenameOutline, "Rename") { text = name; mode = "rename" })
-                        add(Act(Icons.Default.DriveFileMove, "Move") { text = k.path.substringBeforeLast('/', ""); mode = "move" })
-                        add(Act(Icons.Default.Delete, "Delete", danger = true) { deleting = true })
-                    },
-                )
+                if (!k.isDir) {
+                    SheetRow(Icons.Default.Visibility, "Open") { vm.openPath(k.path); set(null) }
+                    SheetRow(Icons.Default.Edit, "Edit") { vm.openPath(k.path, edit = true); set(null) }
+                    SheetRow(Icons.Default.OpenInNew, "Open with") { sendFile(ctx, java.io.File(e.path, k.path), false); set(null) }
+                    SheetRow(Icons.Default.Share, "Share") { sendFile(ctx, java.io.File(e.path, k.path), true); set(null) }
+                }
+                if (!k.isDir) {
+                    SheetRow(Icons.Default.History, "History") { set(SheetKind.History(e.id, k.path)) }
+                    SheetRow(Icons.Default.Person, "Blame") { set(SheetKind.Blame(e.id, k.path)) }
+                }
+                SheetRow(Icons.Default.DriveFileRenameOutline, "Rename") { text = name; mode = "rename" }
+                SheetRow(Icons.Default.DriveFileMove, "Move") { text = k.path.substringBeforeLast('/', ""); mode = "move" }
+                SheetRow(Icons.Default.Delete, "Delete", sub = if (k.isDir) "Removes the folder and everything in it" else null, danger = true) { deleting = true }
             }
         }
     }
