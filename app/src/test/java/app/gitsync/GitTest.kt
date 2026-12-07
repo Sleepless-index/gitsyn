@@ -162,7 +162,7 @@ class GitTest {
             val pr = ProcessBuilder(listOf("git", "-c", "user.name=T", "-c", "user.email=t@t") + a).directory(dir).redirectErrorStream(true).start()
             val out = pr.inputStream.readBytes(); pr.waitFor(); return out
         }
-        val src = File(tmp, "srcrepo").apply { mkdirs() }
+        val src = File(tmp.root, "srcrepo").apply { mkdirs() }
         sh(src, "init", "-q", "-b", "main")
         File(src, "a.txt").writeText("one\ntwo\nthree\n")
         File(src, "sub").mkdirs()
