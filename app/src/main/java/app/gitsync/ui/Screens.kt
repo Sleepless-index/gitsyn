@@ -231,9 +231,9 @@ private fun RepoRow(vm: AppViewModel, ui: UiState, r: app.gitsync.data.RepoEntry
         if (r.id in ui.busy) CircularProgressIndicator(Modifier.size(8.dp), strokeWidth = 1.5.dp, color = p.accent)
         else Dot(stateColor(st.state, p))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row {
-                if (r.owner.isNotBlank()) Txt("${r.owner} / ", 15, color = p.muted, maxLines = 1)
-                Txt(r.name, 15, FontWeight.SemiBold, maxLines = 1)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Txt(r.name, 15, FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                if (r.owner.isNotBlank()) Txt("  ${r.owner}", 12, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
             }
             Txt(statusWords(st), 12, color = p.muted, maxLines = 1)
         }
@@ -281,7 +281,7 @@ fun ReposScreen(vm: AppViewModel, ui: UiState, onAdd: () -> Unit) {
             item { Group { attn.forEachIndexed { i, r -> RepoRow(vm, ui, r, i == attn.lastIndex) } } }
         }
         if (ok.isNotEmpty()) {
-            item { SectionLabel(if (attn.isEmpty()) "Projects" else "Up to date") }
+            if (attn.isNotEmpty()) item { SectionLabel("Up to date") }
             item { Group { ok.forEachIndexed { i, r -> RepoRow(vm, ui, r, i == ok.lastIndex) } } }
         }
     }
