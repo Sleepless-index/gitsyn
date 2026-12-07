@@ -106,7 +106,7 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
             }
         }
         // the console has its own input at the bottom, and the keyboard needs the room
-        AnimatedVisibility(commit == null && d.tab != 3 && d.tab != 2 && !WindowInsets.isImeVisible) {
+        AnimatedVisibility(commit == null && d.tab != 3 && !WindowInsets.isImeVisible) {
             Dock(
                 st, busy,
                 onFetch = { vm.fetch(e.id) },
