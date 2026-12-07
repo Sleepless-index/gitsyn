@@ -243,7 +243,12 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                 d.meta?.commits?.let { "$it commits" }, d.meta?.branches?.let { "$it branches" },
                 d.meta?.tags?.let { "$it tags" }, d.meta?.let { fmtSize(it.sizeBytes) },
             )
-            if (parts.isNotEmpty()) Txt(parts.joinToString("  ·  "), 12, color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
+            if (parts.isNotEmpty()) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                parts.forEachIndexed { i, t ->
+                    if (i > 0) Box(Modifier.width(1.dp).height(12.dp).background(p.border))
+                    Txt(t, 12, FontWeight.Medium, p.muted)
+                }
+            }
         }
         // path bar
         item {

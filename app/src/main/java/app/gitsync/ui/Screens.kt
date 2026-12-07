@@ -221,28 +221,28 @@ private fun statusWords(st: RepoStatus): String {
 }
 
 @Composable
-private fun RepoRow(vm: AppViewModel, ui: UiState, r: app.gitsync.data.RepoEntry, last: Boolean) {
+private fun RepoRow(vm: AppViewModel, ui: UiState, r: app.gitsync.data.RepoEntry) {
     val p = pal()
     val st = ui.statuses[r.id] ?: RepoStatus()
-    Row(
-        Modifier.fillMaxWidth().clickable { vm.openRepo(r.id) }.padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (r.id in ui.busy) CircularProgressIndicator(Modifier.size(8.dp), strokeWidth = 1.5.dp, color = p.accent)
-        else Dot(stateColor(st.state, p))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Txt(r.name, 15, FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                if (r.owner.isNotBlank()) Txt("  ${r.owner}", 12, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+    GCard(Modifier.fillMaxWidth(), onClick = { vm.openRepo(r.id) }) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.padding(top = 5.dp)) {
+                if (r.id in ui.busy) CircularProgressIndicator(Modifier.size(8.dp), strokeWidth = 1.5.dp, color = p.accent)
+                else Dot(stateColor(st.state, p))
             }
-            Txt(statusWords(st), 12, color = p.muted, maxLines = 1)
-        }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            BranchChip(r.branch)
-            if (st.lastCommit > 0) Txt(ago(st.lastCommit), 11, color = p.muted)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row {
+                    if (r.owner.isNotBlank()) Txt("${r.owner} / ", 13, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    Txt(r.name, 13, FontWeight.SemiBold, maxLines = 1)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Txt(statusWords(st), 12, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f))
+                    BranchChip(r.branch)
+                    if (st.lastCommit > 0) Txt(ago(st.lastCommit), 11, color = p.muted, maxLines = 1)
+                }
+            }
         }
     }
-    if (!last) HorizontalDivider(Modifier.padding(start = 34.dp), color = p.border)
 }
 
 @Composable
@@ -278,11 +278,11 @@ fun ReposScreen(vm: AppViewModel, ui: UiState, onAdd: () -> Unit) {
         }
         if (attn.isNotEmpty()) {
             item { SectionLabel("Needs attention") }
-            item { Group { attn.forEachIndexed { i, r -> RepoRow(vm, ui, r, i == attn.lastIndex) } } }
+            items(attn, key = { it.id }) { r -> Box(Modifier.padding(bottom = 8.dp)) { RepoRow(vm, ui, r) } }
         }
         if (ok.isNotEmpty()) {
             if (attn.isNotEmpty()) item { SectionLabel("Up to date") }
-            item { Group { ok.forEachIndexed { i, r -> RepoRow(vm, ui, r, i == ok.lastIndex) } } }
+            items(ok, key = { it.id }) { r -> Box(Modifier.padding(bottom = 8.dp)) { RepoRow(vm, ui, r) } }
         }
     }
 }
@@ -320,9 +320,9 @@ fun ActivityScreen(vm: AppViewModel, ui: UiState) {
         if (ui.log.isEmpty()) item { Txt("Nothing yet", 13, color = p.muted, modifier = Modifier.padding(4.dp)) }
         groups.forEach { (day, entries) ->
             item { SectionLabel(day) }
-            item {
-                Group {
-                    entries.forEachIndexed { i, l ->
+            items(entries) { l ->
+                Box(Modifier.padding(bottom = 8.dp)) { GCard(Modifier.fillMaxWidth()) {
+                    run {
                         val tint = if (l.ok) p.ok else p.danger
                         val icon = when {
                             !l.ok -> Icons.Default.ErrorOutline
@@ -341,9 +341,8 @@ fun ActivityScreen(vm: AppViewModel, ui: UiState) {
                             }
                             Txt(clock.format(java.util.Date(l.time)), 11, color = p.muted)
                         }
-                        if (i < entries.lastIndex) HorizontalDivider(Modifier.padding(start = 58.dp), color = p.border)
                     }
-                }
+                } }
             }
         }
     }
