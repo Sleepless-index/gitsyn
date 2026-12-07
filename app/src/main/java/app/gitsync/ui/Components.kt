@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,9 +60,10 @@ fun Txt(
     maxLines: Int = Int.MAX_VALUE,
     softWrap: Boolean = true,
     modifier: Modifier = Modifier,
+    align: TextAlign = TextAlign.Unspecified,
 ) {
     Text(
-        text, modifier, color = color, fontSize = size.sp, fontWeight = weight,
+        text, modifier, textAlign = align, color = color, fontSize = size.sp, fontWeight = weight,
         fontFamily = if (mono) FontFamily.Monospace else null,
         // ellipsis without wrapping would cut multi-line text down to its first line
         maxLines = maxLines, overflow = if (softWrap) TextOverflow.Ellipsis else TextOverflow.Clip, softWrap = softWrap,
@@ -394,4 +396,31 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Txt(text.uppercase(), 11, FontWeight.Bold, pal().muted, modifier = modifier.padding(start = 4.dp, top = 8.dp))
+}
+
+class Act(val icon: ImageVector, val label: String, val danger: Boolean = false, val enabled: Boolean = true, val onClick: () -> Unit)
+
+/** Actions as tiles, three to a row, instead of one long list. */
+@Composable
+fun ActionGrid(items: List<Act>, columns: Int = 3) {
+    val p = pal()
+    val shape = RoundedCornerShape(12.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { a ->
+                    Column(
+                        Modifier.weight(1f).height(80.dp).alpha(if (a.enabled) 1f else 0.4f).clip(shape).background(p.bgRaised)
+                            .border(1.dp, p.border, shape).clickable(enabled = a.enabled, onClick = a.onClick).padding(horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(a.icon, null, Modifier.size(22.dp), tint = if (a.danger) p.danger else p.accent)
+                        Spacer(Modifier.height(6.dp))
+                        Txt(a.label, 12, FontWeight.Medium, if (a.danger) p.danger else p.text, maxLines = 2, align = TextAlign.Center)
+                    }
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
 }
