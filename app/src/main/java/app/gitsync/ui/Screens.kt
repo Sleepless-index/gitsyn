@@ -134,7 +134,7 @@ fun GitsyncApp(vm: AppViewModel) {
 }
 
 /** Height the floating nav (and the attention pin above it) covers. */
-private val LocalNavSpace = compositionLocalOf { 0.dp }
+val LocalNavSpace = compositionLocalOf { 0.dp }
 
 /** Reads the clone state itself so progress updates don't recompose the whole app. */
 @Composable
