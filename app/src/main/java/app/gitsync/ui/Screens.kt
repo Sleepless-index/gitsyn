@@ -85,7 +85,7 @@ fun GitsyncApp(vm: AppViewModel) {
                                 when (t) {
                                     0 -> ReposScreen(vm, ui) { sheet = SheetKind.Clone }
                                     1 -> ActivityScreen(vm, ui)
-                                    else -> SettingsScreen(vm, ui)
+                                    else -> SettingsScreen(vm, ui) { sheet = it }
                                 }
                             }
                         }
@@ -286,110 +286,6 @@ fun ActivityScreen(vm: AppViewModel, ui: UiState) {
                     }
                     Txt(ago(l.time), 11, color = p.muted)
                 }
-            }
-        }
-    }
-}
-
-// ---------------- Settings ----------------
-
-@Composable
-fun SettingsScreen(vm: AppViewModel, ui: UiState) {
-    val p = pal()
-    val pr = ui.prefs
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ScreenHeader("Settings")
-
-        SectionLabel("Sync")
-        GCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                SwitchRow("Auto sync", pr.autoSync) { vm.setPrefs(pr.copy(autoSync = it)) }
-                HorizontalDivider(color = p.border)
-                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Txt("Every", 14, FontWeight.Medium, modifier = Modifier.weight(1f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(15, 30, 60, 180).forEach { m ->
-                            Pill(if (m < 60) "${m}m" else "${m / 60}h", pr.intervalMin == m) { vm.setPrefs(pr.copy(intervalMin = m)) }
-                        }
-                    }
-                }
-                HorizontalDivider(color = p.border)
-                SwitchRow("Wi-Fi only", pr.wifiOnly) { vm.setPrefs(pr.copy(wifiOnly = it)) }
-            }
-        }
-
-        SectionLabel("Commit author")
-        GCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Field(pr.authorName, { vm.setPrefs(pr.copy(authorName = it)) }, "Name")
-                Field(pr.authorEmail, { vm.setPrefs(pr.copy(authorEmail = it)) }, "Email")
-                if (pr.authorName.isBlank() || pr.authorEmail.isBlank()) Txt("Until set, commits are signed as GitSYN", 11, color = p.warn)
-            }
-        }
-
-        SectionLabel("Accounts")
-        AccountsCard(vm, ui)
-
-        SectionLabel("SSH key")
-        SshCard(vm, ui)
-
-        SectionLabel("Appearance")
-        GCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp)) {
-                Segmented(listOf("Dark", "Light", "System"), listOf("dark", "light", "system").indexOf(pr.theme).coerceAtLeast(0)) {
-                    vm.setPrefs(pr.copy(theme = listOf("dark", "light", "system")[it]))
-                }
-            }
-        }
-
-        SectionLabel("Storage")
-        GCard(Modifier.fillMaxWidth()) {
-            val toastCtx = LocalContext.current
-            val pickBase = rememberFolderPicker { path ->
-                if (path != null) vm.setPrefs(pr.copy(repoBase = path))
-                else Toast.makeText(toastCtx, BAD_FOLDER, Toast.LENGTH_LONG).show()
-            }
-            Row(Modifier.fillMaxWidth().clickable { pickBase() }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Txt("Repository folder", 14, FontWeight.SemiBold)
-                    Txt(pr.repoBase, 12, color = p.muted, mono = true)
-                }
-                Txt("Change", 14, FontWeight.SemiBold, p.accent)
-            }
-        }
-
-        Txt("GitSYN 0.7.5", 12, color = p.muted, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
-        Spacer(Modifier.height(LocalNavSpace.current))
-    }
-}
-
-@Composable
-private fun AccountsCard(vm: AppViewModel, ui: UiState) {
-    val p = pal()
-    var host by remember { mutableStateOf("github.com") }
-    var user by remember { mutableStateOf("") }
-    var token by remember { mutableStateOf("") }
-    GCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ui.accounts.forEach { a ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Txt(a.host, 14, FontWeight.SemiBold)
-                        if (a.user.isNotBlank()) Txt(a.user, 12, color = p.muted)
-                    }
-                    IconBtn(Icons.Default.Delete, p.danger) { vm.removeAccount(a.host) }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("GitHub", host == "github.com") { host = "github.com" }
-                Pill("GitLab", host == "gitlab.com") { host = "gitlab.com" }
-            }
-            Field(host, { host = it }, "Host", mono = true)
-            Field(user, { user = it }, "Username")
-            Field(token, { token = it }, "Personal access token", password = true)
-            ActionBtn("Add account", Icons.Default.Add, filled = true, enabled = host.isNotBlank() && token.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                vm.addAccount(host, user, token); token = ""; user = ""
             }
         }
     }

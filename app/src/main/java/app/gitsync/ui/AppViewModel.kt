@@ -465,6 +465,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun hasToken(e: RepoEntry): Boolean = store.tokenFor(e).isNotBlank()
+
+    fun setRepoAutoSync(id: String, on: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) { store.updateRepo(id) { it.copy(autoSync = on) }; reloadRepos() }
+    }
+
     fun saveRepoSettings(id: String, user: String, token: String?, autoSync: Boolean, remote: String, name: String = "", email: String = "") {
         viewModelScope.launch(Dispatchers.IO) {
             val e = repo(id) ?: return@launch

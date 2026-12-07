@@ -27,6 +27,14 @@ import app.gitsync.git.Ssh
 sealed interface SheetKind {
     data object Clone : SheetKind
     data class Settings(val id: String) : SheetKind
+    data class RemoteEdit(val id: String) : SheetKind
+    data class RepoAuthor(val id: String) : SheetKind
+    data object Author : SheetKind
+    data object SyncPrefs : SheetKind
+    data object Accounts : SheetKind
+    data object SshKey : SheetKind
+    data object Theme : SheetKind
+    data object About : SheetKind
     data class Force(val id: String) : SheetKind
     data class Branch(val id: String) : SheetKind
     data class NewItem(val dir: Boolean) : SheetKind
@@ -62,7 +70,15 @@ fun SheetHost(vm: AppViewModel, ui: UiState, kind: SheetKind?, set: (SheetKind?)
                 when (k) {
                     null -> {}
                     SheetKind.Clone -> AddSheet(vm, ui, close) { set(SheetKind.Browse) }
-                    is SheetKind.Settings -> repo(k.id)?.let { RepoSettingsSheet(vm, it, set) }
+                    is SheetKind.Settings -> repo(k.id)?.let { RepoSettingsScreen(vm, ui, it, set) }
+                    is SheetKind.RemoteEdit -> repo(k.id)?.let { RemoteEditSheet(vm, it, set) }
+                    is SheetKind.RepoAuthor -> repo(k.id)?.let { RepoAuthorSheet(vm, it, set) }
+                    SheetKind.Author -> AuthorSheet(vm, ui, set)
+                    SheetKind.SyncPrefs -> SyncPrefsSheet(vm, ui, set)
+                    SheetKind.Accounts -> AccountsSheet(vm, ui, set)
+                    SheetKind.SshKey -> SshSheet(vm, ui, set)
+                    SheetKind.Theme -> ThemeSheet(vm, ui, set)
+                    SheetKind.About -> AboutSheet(set)
                     is SheetKind.Force -> repo(k.id)?.let { ForceSheet(vm, it, ui.statuses[it.id] ?: RepoStatus(), close) }
                     is SheetKind.Branch -> repo(k.id)?.let { BranchSheet(vm, it, close) }
                     is SheetKind.Stash -> repo(k.id)?.let { StashSheet(vm, it, close) }
@@ -187,70 +203,6 @@ fun AddSheet(vm: AppViewModel, ui: UiState, onDismiss: () -> Unit, browse: () ->
                 }
             }
         }
-    }
-}
-
-// ---------------- Repo settings ----------------
-
-@Composable
-fun RepoSettingsSheet(vm: AppViewModel, e: RepoEntry, set: (SheetKind?) -> Unit) {
-    val p = pal()
-    var user by remember(e.id) { mutableStateOf(e.username) }
-    var token by remember(e.id) { mutableStateOf("") }
-    var auto by remember(e.id) { mutableStateOf(e.autoSync) }
-    var confirmRemove by remember { mutableStateOf(false) }
-    var remote by remember(e.id) { mutableStateOf(e.remoteUrl) }
-    var aName by remember(e.id) { mutableStateOf(e.authorName) }
-    var aEmail by remember(e.id) { mutableStateOf(e.authorEmail) }
-
-    val chevron: @Composable () -> Unit = { Icon(Icons.Default.ChevronRight, null, Modifier.padding(end = 8.dp).size(20.dp), tint = p.muted) }
-    BottomSheet(
-        { set(null) },
-        header = {
-            Txt("${e.owner.ifBlank { "local" }}/${e.name}", 20, FontWeight.Bold, maxLines = 1)
-            Txt(e.path, 11, color = p.muted, mono = true, maxLines = 1)
-        },
-        footer = {
-            ActionBtn("Save", Icons.Default.Check, filled = true, modifier = Modifier.fillMaxWidth()) {
-                vm.saveRepoSettings(e.id, user.trim(), token.ifBlank { null }, auto, remote, aName, aEmail)
-                set(null)
-            }
-        },
-    ) {
-        SectionLabel("Remote")
-        Field(remote, { remote = it }, "URL", mono = true)
-        if (!Ssh.isSshUrl(remote)) {
-            Field(user, { user = it }, "Username")
-            Field(token, { token = it }, "Access token, empty keeps the current one", password = true)
-        }
-        SectionLabel("Commit author, empty uses Settings")
-        Field(aName, { aName = it }, "Name")
-        Field(aEmail, { aEmail = it }, "Email")
-        SectionLabel("Sync")
-        GCard(Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) { SwitchRow("Auto sync", auto) { auto = it } }
-        }
-        SectionLabel("More")
-        SheetRow(Icons.Default.Sell, "Tags", trailing = chevron) { set(SheetKind.Tags(e.id)) }
-        SheetRow(Icons.Default.Cloud, "Remotes", trailing = chevron) { set(SheetKind.Remotes(e.id)) }
-        SheetRow(Icons.Default.BugReport, "Issues and pull requests", trailing = chevron) { set(SheetKind.Issues(e.id)) }
-        SheetRow(Icons.Default.RestorePage, "Reflog", trailing = chevron) { set(SheetKind.Reflog(e.id)) }
-        SheetRow(Icons.Default.Delete, "Remove project", danger = true) { confirmRemove = true }
-    }
-
-    if (confirmRemove) {
-        AlertDialog(
-            onDismissRequest = { confirmRemove = false },
-            containerColor = p.bgSurface,
-            title = { Text("Remove ${e.name}?") },
-            text = { Text("You can keep the files on disk or delete them too.") },
-            confirmButton = {
-                TextButton({ vm.removeRepo(e.id, true); confirmRemove = false; set(null) }) { Text("Remove & delete files", color = p.danger) }
-            },
-            dismissButton = {
-                TextButton({ vm.removeRepo(e.id, false); confirmRemove = false; set(null) }) { Text("Keep files") }
-            },
-        )
     }
 }
 

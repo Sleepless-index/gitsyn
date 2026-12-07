@@ -157,6 +157,37 @@ class GitTest {
         assertTrue(file(e, "f4.txt").exists())
     }
 
+    @Test fun patchFromRealGitShowsAsChanges() {
+        fun sh(dir: File, vararg a: String): ByteArray {
+            val pr = ProcessBuilder(listOf("git", "-c", "user.name=T", "-c", "user.email=t@t") + a).directory(dir).redirectErrorStream(true).start()
+            val out = pr.inputStream.readBytes(); pr.waitFor(); return out
+        }
+        val src = File(tmp, "srcrepo").apply { mkdirs() }
+        sh(src, "init", "-q", "-b", "main")
+        File(src, "a.txt").writeText("one\ntwo\nthree\n")
+        File(src, "sub").mkdirs()
+        File(src, "sub/b.txt").writeText("x\ny\n")
+        sh(src, "add", "-A"); sh(src, "commit", "-qm", "first")
+        val e = repo("patched")
+        // same starting point in the app's repo
+        file(e, "sub").mkdirs()
+        file(e, "sub/b.txt").writeText("x\ny\n")
+        GitActions.commit(e, listOf("sub/b.txt"), "add b", false, who)
+        File(src, "a.txt").writeText("one\ntwo changed\nthree\n")
+        File(src, "sub/b.txt").writeText("x\ny\nz\n")
+        File(src, "new.txt").writeText("brand new\n")
+        sh(src, "add", "-A")
+        val patch = sh(src, "diff", "--cached")
+        println(String(patch))
+        val touched = GitActions.apply(e, patch)
+        println("touched $touched")
+        val ch = GitOps.changes(e).associate { it.path to it.kind }
+        println("changes $ch")
+        assertEquals("modified", ch["a.txt"])
+        assertEquals("modified", ch["sub/b.txt"])
+        assertTrue(ch.containsKey("new.txt"))
+    }
+
     @Test fun formatPatchThenAm() {
         val src = repo("src")
         val dst = RepoEntry("dst", "dst", "", tmp.newFolder("dst").path, "", "main", "")
