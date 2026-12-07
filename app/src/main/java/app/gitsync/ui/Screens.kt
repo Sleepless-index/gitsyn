@@ -221,7 +221,7 @@ private fun statusWords(st: RepoStatus): String {
 }
 
 @Composable
-private fun RepoRow(vm: AppViewModel, ui: UiState, r: RepoEntry, last: Boolean) {
+private fun RepoRow(vm: AppViewModel, ui: UiState, r: app.gitsync.data.RepoEntry, last: Boolean) {
     val p = pal()
     val st = ui.statuses[r.id] ?: RepoStatus()
     Row(
