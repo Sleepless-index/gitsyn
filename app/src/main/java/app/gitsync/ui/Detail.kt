@@ -239,14 +239,22 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
             }
         }
         if (d.sub.isEmpty()) item {
-            val parts = listOfNotNull(
-                d.meta?.commits?.let { "$it commits" }, d.meta?.branches?.let { "$it branches" },
-                d.meta?.tags?.let { "$it tags" }, d.meta?.let { fmtSize(it.sizeBytes) },
-            )
-            if (parts.isNotEmpty()) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                parts.forEachIndexed { i, t ->
-                    if (i > 0) Box(Modifier.width(1.dp).height(12.dp).background(p.border))
-                    Txt(t, 12, FontWeight.Medium, p.muted)
+            val m = d.meta
+            if (m != null) GCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.height(38.dp), verticalAlignment = Alignment.CenterVertically) {
+                    @Composable
+                    fun cell(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, last: Boolean = false) {
+                        Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                            Icon(icon, null, Modifier.size(14.dp), tint = p.muted)
+                            Spacer(Modifier.width(5.dp))
+                            Txt(text, 13, FontWeight.SemiBold, maxLines = 1)
+                        }
+                        if (!last) Box(Modifier.width(1.dp).fillMaxHeight().background(p.border))
+                    }
+                    cell(Icons.Default.History, m.commits.toString())
+                    cell(Icons.Default.CallSplit, m.branches.toString())
+                    cell(Icons.Default.Sell, m.tags.toString())
+                    cell(Icons.Default.Storage, fmtSize(m.sizeBytes), last = true)
                 }
             }
         }
