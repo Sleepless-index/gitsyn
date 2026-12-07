@@ -12,8 +12,8 @@ android {
         applicationId = "app.gitsync"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "0.7.2"
+        versionCode = 11
+        versionName = "0.7.3"
     }
 
     // the same key on every build lets a new APK install over the old one; it comes from CI secrets

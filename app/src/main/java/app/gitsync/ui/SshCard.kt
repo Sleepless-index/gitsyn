@@ -28,7 +28,6 @@ fun SshCard(vm: AppViewModel, ui: UiState) {
 
     GCard(Modifier.fillMaxWidth().animateContentSize()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Txt("SSH key", 15, FontWeight.SemiBold)
             if (ui.sshBusy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = p.accent, trackColor = p.bgRaised)
             } else if (ui.sshPublicKey.isBlank()) {

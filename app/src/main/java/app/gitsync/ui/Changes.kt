@@ -37,7 +37,8 @@ fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean, op
         msg = ""; amend = false; skipped = emptySet(); parts = emptyMap()
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (op.active) item {
             GCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -53,27 +54,13 @@ fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean, op
             }
         }
         item {
-            GCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Txt(
-                            if (d.changes.isEmpty()) "Working tree clean" else "${selected.size} of ${d.changes.size} selected",
-                            14, FontWeight.SemiBold, modifier = Modifier.weight(1f),
-                        )
-                        IconBtn(Icons.Default.MoreVert) {
-                            openSheet(SheetKind.Changes(e.id, msg.trim(), d.changes.map { it.path }, d.changes.filter { it.kind == "untracked" }.map { it.path }, op.active) { msg = "" })
-                        }
-                    }
-                    if (!op.rebasing) {
-                        Field(msg, { msg = it }, "Commit message")
-                        if (!op.active) SwitchRow("Amend last commit", amend) { amend = it }
-                        val ready = !busy && conflicts == 0 &&
-                            (if (amend) true else if (op.active) true else selected.isNotEmpty() && msg.isNotBlank())
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ActionBtn("Commit", Icons.Default.Check, enabled = ready) { commit(false) }
-                            if (!amend) ActionBtn("Commit & push", Icons.Default.CloudUpload, filled = true, enabled = ready) { commit(true) }
-                        }
-                    }
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Txt(
+                    if (d.changes.isEmpty()) "Working tree clean" else "${selected.size} of ${d.changes.size} selected",
+                    13, FontWeight.SemiBold, p.muted, modifier = Modifier.weight(1f),
+                )
+                IconBtn(Icons.Default.MoreVert) {
+                    openSheet(SheetKind.Changes(e.id, msg.trim(), d.changes.map { it.path }, d.changes.filter { it.kind == "untracked" }.map { it.path }, op.active) { msg = "" })
                 }
             }
         }
@@ -91,6 +78,30 @@ fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean, op
                 onDiscard = { discarding = listOf(c.path) },
             )
         }
+    }
+
+    if (!op.rebasing) {
+        val ready = !busy && conflicts == 0 &&
+            (if (amend) true else if (op.active) true else selected.isNotEmpty() && msg.isNotBlank())
+        Column(Modifier.fillMaxWidth().background(p.bgSurface).imePadding()) {
+            HorizontalDivider(color = p.border)
+            Column(Modifier.navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(msg, { msg = it }, "Commit message")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!op.active) Row(
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable { amend = !amend }.padding(end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(amend, { amend = it }, colors = CheckboxDefaults.colors(checkedColor = p.accent))
+                        Txt("Amend", 13)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    ActionBtn("Commit", Icons.Default.Check, enabled = ready) { commit(false) }
+                    if (!amend) ActionBtn("Commit & push", Icons.Default.CloudUpload, filled = true, enabled = ready) { commit(true) }
+                }
+            }
+        }
+    }
     }
 
     discarding?.let { paths ->

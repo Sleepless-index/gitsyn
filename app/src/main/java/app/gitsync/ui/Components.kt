@@ -389,3 +389,9 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         }
     }
 }
+
+/** Small caps title above a group of settings. */
+@Composable
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Txt(text.uppercase(), 11, FontWeight.Bold, pal().muted, modifier = modifier.padding(start = 4.dp, top = 8.dp))
+}

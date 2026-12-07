@@ -203,26 +203,39 @@ fun RepoSettingsSheet(vm: AppViewModel, e: RepoEntry, set: (SheetKind?) -> Unit)
     var aName by remember(e.id) { mutableStateOf(e.authorName) }
     var aEmail by remember(e.id) { mutableStateOf(e.authorEmail) }
 
-    BottomSheet({ set(null) }) {
-        Txt("${e.owner.ifBlank { "local" }}/${e.name}", 18, FontWeight.Bold)
-        Txt(e.path, 11, color = p.muted, mono = true)
-        Field(remote, { remote = it }, "Remote URL", mono = true)
+    val chevron: @Composable () -> Unit = { Icon(Icons.Default.ChevronRight, null, Modifier.padding(end = 8.dp).size(20.dp), tint = p.muted) }
+    BottomSheet(
+        { set(null) },
+        header = {
+            Txt("${e.owner.ifBlank { "local" }}/${e.name}", 20, FontWeight.Bold, maxLines = 1)
+            Txt(e.path, 11, color = p.muted, mono = true, maxLines = 1)
+        },
+        footer = {
+            ActionBtn("Save", Icons.Default.Check, filled = true, modifier = Modifier.fillMaxWidth()) {
+                vm.saveRepoSettings(e.id, user.trim(), token.ifBlank { null }, auto, remote, aName, aEmail)
+                set(null)
+            }
+        },
+    ) {
+        SectionLabel("Remote")
+        Field(remote, { remote = it }, "URL", mono = true)
         if (!Ssh.isSshUrl(remote)) {
             Field(user, { user = it }, "Username")
-            Field(token, { token = it }, "Access token (leave empty to keep)", password = true)
+            Field(token, { token = it }, "Access token, empty keeps the current one", password = true)
         }
-        Field(aName, { aName = it }, "Author name (empty uses Settings)")
-        Field(aEmail, { aEmail = it }, "Author email (empty uses Settings)")
-        SwitchRow("Auto sync", auto, sub = "Needs Auto sync turned on in Settings") { auto = it }
-        ActionBtn("Save", Icons.Default.Check, filled = true, modifier = Modifier.fillMaxWidth()) {
-            vm.saveRepoSettings(e.id, user.trim(), token.ifBlank { null }, auto, remote, aName, aEmail)
-            set(null)
+        SectionLabel("Commit author, empty uses Settings")
+        Field(aName, { aName = it }, "Name")
+        Field(aEmail, { aEmail = it }, "Email")
+        SectionLabel("Sync")
+        GCard(Modifier.fillMaxWidth()) {
+            Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) { SwitchRow("Auto sync", auto) { auto = it } }
         }
-        ActionBtn("Tags", Icons.Default.Sell, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Tags(e.id)) }
-        ActionBtn("Issues and pull requests", Icons.Default.BugReport, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Issues(e.id)) }
-        ActionBtn("Remotes", Icons.Default.Cloud, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Remotes(e.id)) }
-        ActionBtn("Reflog", Icons.Default.RestorePage, modifier = Modifier.fillMaxWidth()) { set(SheetKind.Reflog(e.id)) }
-        ActionBtn("Remove project", Icons.Default.Delete, color = p.danger, modifier = Modifier.fillMaxWidth()) { confirmRemove = true }
+        SectionLabel("More")
+        SheetRow(Icons.Default.Sell, "Tags", trailing = chevron) { set(SheetKind.Tags(e.id)) }
+        SheetRow(Icons.Default.Cloud, "Remotes", trailing = chevron) { set(SheetKind.Remotes(e.id)) }
+        SheetRow(Icons.Default.BugReport, "Issues and pull requests", trailing = chevron) { set(SheetKind.Issues(e.id)) }
+        SheetRow(Icons.Default.RestorePage, "Reflog", trailing = chevron) { set(SheetKind.Reflog(e.id)) }
+        SheetRow(Icons.Default.Delete, "Remove project", danger = true) { confirmRemove = true }
     }
 
     if (confirmRemove) {

@@ -106,7 +106,7 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
             }
         }
         // the console has its own input at the bottom, and the keyboard needs the room
-        AnimatedVisibility(commit == null && d.tab != 3 && !WindowInsets.isImeVisible) {
+        AnimatedVisibility(commit == null && d.tab != 3 && d.tab != 2 && !WindowInsets.isImeVisible) {
             Dock(
                 st, busy,
                 onFetch = { vm.fetch(e.id) },
@@ -209,24 +209,14 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
     val latest = d.commits.firstOrNull()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // project header (root only; subfolders get the path bar instead)
+        // totals (root only; subfolders get the path bar instead)
         if (d.sub.isEmpty()) item {
-            GCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(p.bgRaised), Alignment.Center) {
-                            Txt(e.name.take(1).uppercase(), 18, FontWeight.Bold)
-                        }
-                        Txt(e.name, 18, FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-                        Icon(Icons.Default.Language, null, Modifier.size(16.dp), tint = p.muted)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Stat(Icons.Default.History, d.meta?.commits?.toString() ?: "–", "Commits")
-                        Stat(Icons.Default.CallSplit, d.meta?.branches?.toString() ?: "–", "Branches")
-                        Stat(Icons.Default.Info, d.meta?.tags?.toString() ?: "–", "Tags")
-                    }
-                    Stat(Icons.Default.Storage, d.meta?.let { fmtSize(it.sizeBytes) } ?: "–", "Project storage")
-                }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Stat(Icons.Default.History, d.meta?.commits?.toString() ?: "–", "commits")
+                Stat(Icons.Default.CallSplit, d.meta?.branches?.toString() ?: "–", "branches")
+                Stat(Icons.Default.Sell, d.meta?.tags?.toString() ?: "–", "tags")
+                Spacer(Modifier.weight(1f))
+                Txt(d.meta?.let { fmtSize(it.sizeBytes) } ?: "", 12, color = p.muted)
             }
         }
         // latest commit

@@ -97,7 +97,7 @@ fun GitsyncApp(vm: AppViewModel) {
                         exit = slideOutVertically { it } + fadeOut(),
                     ) {
                         Column(
-                            Modifier.onSizeChanged { navHeight = it.height }.navigationBarsPadding().padding(bottom = 12.dp),
+                            Modifier.onSizeChanged { navHeight = it.height },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             val attention = ui.repos.count { r -> needsAttention(ui.statuses[r.id]?.state ?: RepoState.OK) }
@@ -107,7 +107,7 @@ fun GitsyncApp(vm: AppViewModel) {
                                         ?.let { vm.openRepo(it.id) }
                                 }
                             }
-                            FloatingNav(tab) { tab = it }
+                            BottomNav(tab) { tab = it }
                         }
                     }
                     AnimatedVisibility(
@@ -166,32 +166,24 @@ fun AttentionPin(count: Int, onClick: () -> Unit) {
     }
 }
 
-/** Icons only; the one you are on opens up to show its name. */
+/** Three tabs along the bottom, icon over name. */
 @Composable
-fun FloatingNav(sel: Int, onSel: (Int) -> Unit) {
+fun BottomNav(sel: Int, onSel: (Int) -> Unit) {
     val p = pal()
     val items = listOf("Repos" to Icons.Default.Folder, "Activity" to Icons.Default.History, "Settings" to Icons.Default.Settings)
-    val bar = RoundedCornerShape(32.dp)
-    Row(
-        Modifier.shadow(12.dp, bar).clip(bar).background(p.bgSurface).border(1.dp, p.borderStrong, bar)
-            .pointerInput(Unit) {}.padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        items.forEachIndexed { i, (label, icon) ->
-            val on = i == sel
-            val background by animateColorAsState(if (on) p.accent else Color.Transparent, label = "navBg")
-            val tint by animateColorAsState(if (on) Color.White else p.muted, label = "navTint")
-            Row(
-                Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(background)
-                    .selectable(selected = on, role = Role.Tab) { onSel(i) }.padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(icon, label, Modifier.size(22.dp), tint = tint)
-                AnimatedVisibility(on, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
-                    Row {
-                        Spacer(Modifier.width(8.dp))
-                        Txt(label, 13, FontWeight.SemiBold, Color.White, maxLines = 1, softWrap = false)
-                    }
+    Column(Modifier.fillMaxWidth().background(p.bgSurface).pointerInput(Unit) {}) {
+        HorizontalDivider(color = p.border)
+        Row(Modifier.navigationBarsPadding().height(60.dp)) {
+            items.forEachIndexed { i, (label, icon) ->
+                val on = i == sel
+                val tint by animateColorAsState(if (on) p.accent else p.muted, label = "navTint")
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().selectable(selected = on, role = Role.Tab) { onSel(i) },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(icon, null, Modifier.size(24.dp), tint = tint)
+                    Spacer(Modifier.height(2.dp))
+                    Txt(label, 11, if (on) FontWeight.Bold else FontWeight.Medium, tint, maxLines = 1)
                 }
             }
         }
@@ -309,64 +301,65 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ScreenHeader("Settings")
 
+        SectionLabel("Sync")
         GCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt("Background sync", 15, FontWeight.SemiBold)
-                SwitchRow("Auto sync", pr.autoSync, sub = "Commits, pulls and pushes in the background") { vm.setPrefs(pr.copy(autoSync = it)) }
-                Txt("Interval", 12, color = p.muted)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(15, 30, 60, 180).forEach { m ->
-                        Pill(if (m < 60) "${m}m" else "${m / 60}h", pr.intervalMin == m) { vm.setPrefs(pr.copy(intervalMin = m)) }
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                SwitchRow("Auto sync", pr.autoSync) { vm.setPrefs(pr.copy(autoSync = it)) }
+                HorizontalDivider(color = p.border)
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt("Every", 14, FontWeight.Medium, modifier = Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(15, 30, 60, 180).forEach { m ->
+                            Pill(if (m < 60) "${m}m" else "${m / 60}h", pr.intervalMin == m) { vm.setPrefs(pr.copy(intervalMin = m)) }
+                        }
                     }
                 }
-                Txt("Android may delay background runs", 11, color = p.muted)
+                HorizontalDivider(color = p.border)
                 SwitchRow("Wi-Fi only", pr.wifiOnly) { vm.setPrefs(pr.copy(wifiOnly = it)) }
             }
         }
 
+        SectionLabel("Commit author")
         GCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Txt("Commit author", 15, FontWeight.SemiBold)
                 Field(pr.authorName, { vm.setPrefs(pr.copy(authorName = it)) }, "Name")
                 Field(pr.authorEmail, { vm.setPrefs(pr.copy(authorEmail = it)) }, "Email")
                 if (pr.authorName.isBlank() || pr.authorEmail.isBlank()) Txt("Until set, commits are signed as GitSYN", 11, color = p.warn)
             }
         }
 
+        SectionLabel("Accounts")
         AccountsCard(vm, ui)
 
+        SectionLabel("SSH key")
         SshCard(vm, ui)
 
+        SectionLabel("Appearance")
         GCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt("Appearance", 15, FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("dark" to "Dark", "light" to "Light", "system" to "System").forEach { (k, l) ->
-                        Pill(l, pr.theme == k) { vm.setPrefs(pr.copy(theme = k)) }
-                    }
+            Column(Modifier.padding(14.dp)) {
+                Segmented(listOf("Dark", "Light", "System"), listOf("dark", "light", "system").indexOf(pr.theme).coerceAtLeast(0)) {
+                    vm.setPrefs(pr.copy(theme = listOf("dark", "light", "system")[it]))
                 }
             }
         }
 
+        SectionLabel("Storage")
         GCard(Modifier.fillMaxWidth()) {
             val toastCtx = LocalContext.current
             val pickBase = rememberFolderPicker { path ->
                 if (path != null) vm.setPrefs(pr.copy(repoBase = path))
                 else Toast.makeText(toastCtx, BAD_FOLDER, Toast.LENGTH_LONG).show()
             }
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt("Repository folder", 15, FontWeight.SemiBold)
-                Txt(pr.repoBase, 12, color = p.muted, mono = true)
-                ActionBtn("Change", Icons.Default.FolderOpen) { pickBase() }
+            Row(Modifier.fillMaxWidth().clickable { pickBase() }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Txt("Repository folder", 14, FontWeight.SemiBold)
+                    Txt(pr.repoBase, 12, color = p.muted, mono = true)
+                }
+                Txt("Change", 14, FontWeight.SemiBold, p.accent)
             }
         }
 
-        GCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Txt("About", 15, FontWeight.SemiBold)
-                Txt("GitSYN 0.7.2", 12, color = p.muted)
-            }
-        }
+        Txt("GitSYN 0.7.3", 12, color = p.muted, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
         Spacer(Modifier.height(LocalNavSpace.current))
     }
 }
@@ -379,7 +372,6 @@ private fun AccountsCard(vm: AppViewModel, ui: UiState) {
     var token by remember { mutableStateOf("") }
     GCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Txt("Accounts", 15, FontWeight.SemiBold)
             ui.accounts.forEach { a ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
