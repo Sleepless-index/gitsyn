@@ -206,20 +206,60 @@ fun statusSummary(st: RepoStatus): String {
 
 // ---------------- Repos ----------------
 
+private fun statusWords(st: RepoStatus): String {
+    val parts = mutableListOf<String>()
+    when (st.state) {
+        RepoState.AUTH -> return "Sign in needed"
+        RepoState.CONFLICT -> return "Conflict to resolve"
+        RepoState.ERROR -> return st.message ?: "Error"
+        else -> {}
+    }
+    if (st.changes > 0) parts += "${st.changes} ${if (st.changes == 1) "change" else "changes"} not committed"
+    if (st.ahead > 0) parts += "${st.ahead} to push"
+    if (st.behind > 0) parts += "${st.behind} to pull"
+    return if (parts.isEmpty()) "Synced" else parts.joinToString(", ")
+}
+
+@Composable
+private fun RepoRow(vm: AppViewModel, ui: UiState, r: RepoEntry, last: Boolean) {
+    val p = pal()
+    val st = ui.statuses[r.id] ?: RepoStatus()
+    Row(
+        Modifier.fillMaxWidth().clickable { vm.openRepo(r.id) }.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (r.id in ui.busy) CircularProgressIndicator(Modifier.size(8.dp), strokeWidth = 1.5.dp, color = p.accent)
+        else Dot(stateColor(st.state, p))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row {
+                if (r.owner.isNotBlank()) Txt("${r.owner} / ", 15, color = p.muted, maxLines = 1)
+                Txt(r.name, 15, FontWeight.SemiBold, maxLines = 1)
+            }
+            Txt(statusWords(st), 12, color = p.muted, maxLines = 1)
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            BranchChip(r.branch)
+            if (st.lastCommit > 0) Txt(ago(st.lastCommit), 11, color = p.muted)
+        }
+    }
+    if (!last) HorizontalDivider(Modifier.padding(start = 34.dp), color = p.border)
+}
+
 @Composable
 fun ReposScreen(vm: AppViewModel, ui: UiState, onAdd: () -> Unit) {
     val p = pal()
     var searching by remember { mutableStateOf(false) }
     var q by remember { mutableStateOf("") }
     val list = ui.repos.filter { q.isBlank() || "${it.owner}/${it.name}".contains(q, ignoreCase = true) }
+    val (attn, ok) = list.partition { needsAttention((ui.statuses[it.id] ?: RepoStatus()).state) || (ui.statuses[it.id]?.let { s -> s.changes > 0 || s.ahead > 0 || s.behind > 0 } ?: false) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = LocalNavSpace.current + 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalNavSpace.current + 8.dp),
     ) {
         item {
-            ScreenHeader("Projects") {
+            Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Txt("Projects", 28, FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (ui.cloneHidden) {
                     Box(Modifier.size(44.dp).clip(CircleShape).clickable { vm.showClone() }, Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent)
@@ -230,61 +270,79 @@ fun ReposScreen(vm: AppViewModel, ui: UiState, onAdd: () -> Unit) {
                 IconBtn(Icons.Default.Add, onClick = onAdd)
             }
         }
-        if (searching) item { Field(q, { q = it }, "Search projects") }
+        if (searching) item { Box(Modifier.padding(bottom = 8.dp)) { Field(q, { q = it }, "Search projects") } }
         if (list.isEmpty()) item {
             Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Txt("No projects yet", 16, FontWeight.SemiBold)
             }
         }
-        items(list, key = { it.id }) { r ->
-            val st = ui.statuses[r.id] ?: RepoStatus()
-            GCard(Modifier.animateItem().fillMaxWidth(), onClick = { vm.openRepo(r.id) }) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (r.owner.isNotBlank()) Txt("${r.owner} / ", 15, color = p.muted)
-                        Txt(r.name, 15, FontWeight.SemiBold, maxLines = 1)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BranchChip(r.branch)
-                        Txt(statusSummary(st), 12, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f))
-                        if (st.lastCommit > 0) Txt(ago(st.lastCommit), 12, color = p.muted)
-                        if (r.id in ui.busy) CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = p.accent)
-                        else Dot(stateColor(st.state, p))
-                    }
-                }
-            }
+        if (attn.isNotEmpty()) {
+            item { SectionLabel("Needs attention") }
+            item { Group { attn.forEachIndexed { i, r -> RepoRow(vm, ui, r, i == attn.lastIndex) } } }
+        }
+        if (ok.isNotEmpty()) {
+            item { SectionLabel(if (attn.isEmpty()) "Projects" else "Up to date") }
+            item { Group { ok.forEachIndexed { i, r -> RepoRow(vm, ui, r, i == ok.lastIndex) } } }
         }
     }
 }
 
 // ---------------- Activity ----------------
 
+private fun dayLabel(t: Long): String {
+    val day = 86_400_000L
+    val zone = java.util.TimeZone.getDefault().getOffset(t)
+    val d = (t + zone) / day
+    val today = (System.currentTimeMillis() + zone) / day
+    return when (today - d) {
+        0L -> "Today"
+        1L -> "Yesterday"
+        else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(t))
+    }
+}
+
 @Composable
 fun ActivityScreen(vm: AppViewModel, ui: UiState) {
     val p = pal()
+    val clock = remember { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()) }
+    val groups = ui.log.groupBy { dayLabel(it.time) }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = LocalNavSpace.current + 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalNavSpace.current + 8.dp),
     ) {
         item {
-            ScreenHeader("Activity") {
+            Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Txt("Activity", 28, FontWeight.Bold, modifier = Modifier.weight(1f))
                 IconBtn(Icons.Default.Sync) { vm.syncAll() }
                 IconBtn(Icons.Default.Delete) { vm.clearLog() }
             }
         }
-        if (ui.log.isEmpty()) item {
-            Txt("Nothing yet", 13, color = p.muted, modifier = Modifier.padding(16.dp))
-        }
-        items(ui.log) { l ->
-            GCard(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.padding(top = 5.dp)) { Dot(if (l.ok) p.ok else p.danger) }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Txt("${l.repo} · ${l.action}", 14, FontWeight.SemiBold, maxLines = 1)
-                        Txt(l.message, 12, color = p.muted, maxLines = 4)
+        if (ui.log.isEmpty()) item { Txt("Nothing yet", 13, color = p.muted, modifier = Modifier.padding(4.dp)) }
+        groups.forEach { (day, entries) ->
+            item { SectionLabel(day) }
+            item {
+                Group {
+                    entries.forEachIndexed { i, l ->
+                        val tint = if (l.ok) p.ok else p.danger
+                        val icon = when {
+                            !l.ok -> Icons.Default.ErrorOutline
+                            l.action.contains("push", true) -> Icons.Default.ArrowUpward
+                            l.action.contains("pull", true) || l.action.contains("fetch", true) -> Icons.Default.ArrowDownward
+                            else -> Icons.Default.Check
+                        }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(32.dp).clip(CircleShape).background(p.bgRaised), Alignment.Center) { Icon(icon, null, Modifier.size(18.dp), tint = tint) }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row {
+                                    Txt(l.repo, 14, FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                                    Txt(" · ${l.action}", 14, color = p.muted, maxLines = 1)
+                                }
+                                Txt(l.message, 12, color = p.muted, maxLines = 2)
+                            }
+                            Txt(clock.format(java.util.Date(l.time)), 11, color = p.muted)
+                        }
+                        if (i < entries.lastIndex) HorizontalDivider(Modifier.padding(start = 58.dp), color = p.border)
                     }
-                    Txt(ago(l.time), 11, color = p.muted)
                 }
             }
         }

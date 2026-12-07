@@ -53,17 +53,8 @@ fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean, op
             }
         }
         item {
-            GCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Txt(
-                            if (d.changes.isEmpty()) "Working tree clean" else "${selected.size} of ${d.changes.size} selected",
-                            14, FontWeight.SemiBold, modifier = Modifier.weight(1f),
-                        )
-                        IconBtn(Icons.Default.MoreVert) {
-                            openSheet(SheetKind.Changes(e.id, msg.trim(), d.changes.map { it.path }, d.changes.filter { it.kind == "untracked" }.map { it.path }, op.active) { msg = "" })
-                        }
-                    }
+            run {
+                Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!op.rebasing) {
                         Field(msg, { msg = it }, "Commit message")
                         if (!op.active) SwitchRow("Amend last commit", amend) { amend = it }
@@ -72,8 +63,16 @@ fun ChangesTab(vm: AppViewModel, e: RepoEntry, d: DetailState, busy: Boolean, op
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ActionBtn("Commit", Icons.Default.Check, enabled = ready) { commit(false) }
                             if (!amend) ActionBtn("Commit & push", Icons.Default.CloudUpload, filled = true, enabled = ready) { commit(true) }
+                            Spacer(Modifier.weight(1f))
+                            IconBtn(Icons.Default.MoreVert) {
+                                openSheet(SheetKind.Changes(e.id, msg.trim(), d.changes.map { it.path }, d.changes.filter { it.kind == "untracked" }.map { it.path }, op.active) { msg = "" })
+                            }
                         }
                     }
+                    Txt(
+                        if (d.changes.isEmpty()) "Working tree clean" else "${selected.size} of ${d.changes.size} selected",
+                        11, FontWeight.Bold, pal().muted, modifier = Modifier.padding(start = 2.dp, top = 6.dp),
+                    )
                 }
             }
         }

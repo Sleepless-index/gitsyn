@@ -56,7 +56,14 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
                     if (commit != null) "Commit ${commit.commit.shortSha}" else "${e.owner.ifBlank { "local" }}/${e.name}",
                     16, FontWeight.Bold, maxLines = 1,
                 )
-                if (commit == null) Txt(e.branch, 12, color = p.muted, mono = true, maxLines = 1)
+                if (commit == null) Row(
+                    Modifier.clip(RoundedCornerShape(6.dp)).clickable { openSheet(SheetKind.Branch(e.id)) }.padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Default.CallSplit, null, Modifier.size(14.dp), tint = p.muted)
+                    Txt(e.branch, 12, color = p.muted, mono = true, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(14.dp), tint = p.muted)
+                }
             }
             if (busy) {
                 Box(Modifier.size(44.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent) }
@@ -67,14 +74,19 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
 
         if (commit == null) {
             Row(Modifier.fillMaxWidth().background(p.bgSurface)) {
-                listOf("Files", "Commits", if (d.changes.isNotEmpty()) "Changes ${d.changes.size}" else "Changes", "Console").forEachIndexed { i, label ->
+                listOf("Files", "Commits", "Changes", "Console").forEachIndexed { i, label ->
                     val sel = d.tab == i
                     Column(
                         Modifier.weight(1f).height(44.dp).clickable { vm.setTab(i) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
                         Spacer(Modifier.weight(1f))
-                        Txt(label, 13, FontWeight.SemiBold, if (sel) p.text else p.muted)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Txt(label, 13, FontWeight.SemiBold, if (sel) p.text else p.muted)
+                            if (i == 2 && d.changes.isNotEmpty()) Box(Modifier.clip(RoundedCornerShape(9.dp)).background(p.accent).padding(horizontal = 6.dp)) {
+                                Txt("${d.changes.size}", 11, FontWeight.Bold, Color.White)
+                            }
+                        }
                         Spacer(Modifier.weight(1f))
                         Box(Modifier.fillMaxWidth().height(2.dp).background(if (sel) p.accent else Color.Transparent))
                     }
@@ -205,55 +217,49 @@ private fun StateTag(text: String, color: Color) {
 @Composable
 private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailState, onTree: () -> Unit, openSheet: (SheetKind) -> Unit) {
     val p = pal()
-    var pushOpen by remember { mutableStateOf(false) }
     val latest = d.commits.firstOrNull()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // totals (root only; subfolders get the path bar instead)
-        if (d.sub.isEmpty()) item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Stat(Icons.Default.History, d.meta?.commits?.toString() ?: "–", "commits")
-                Stat(Icons.Default.CallSplit, d.meta?.branches?.toString() ?: "–", "branches")
-                Stat(Icons.Default.Sell, d.meta?.tags?.toString() ?: "–", "tags")
-                Spacer(Modifier.weight(1f))
-                Txt(d.meta?.let { fmtSize(it.sizeBytes) } ?: "", 12, color = p.muted)
-            }
-        }
-        // latest commit
+        // latest commit, one row
         if (latest != null && d.sub.isEmpty()) item {
-            GCard(Modifier.fillMaxWidth().animateContentSize(), onClick = { pushOpen = !pushOpen }) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Avatar(vm, latest, 24)
-                        Txt(latest.shortSha, 12, FontWeight.SemiBold, p.accent, mono = true)
-                        Txt(ago(latest.time), 12, color = p.muted, modifier = Modifier.weight(1f))
-                        Icon(if (pushOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = p.muted)
+            Group2 {
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.openCommit(latest.sha) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Txt(latest.message.lineSequence().first(), 14, FontWeight.SemiBold, maxLines = 1)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Txt("${latest.author} · ${ago(latest.time)} ·", 12, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                            Txt(latest.shortSha, 12, color = p.accent, mono = true)
+                        }
                     }
-                    if (pushOpen) {
-                        Txt(latest.message, 14, FontWeight.SemiBold)
-                        Txt("${latest.author} authored ${ago(latest.time)}", 12, color = p.muted)
-                    }
+                    Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = p.muted)
                 }
             }
         }
-        // action bar
+        if (d.sub.isEmpty()) item {
+            val parts = listOfNotNull(
+                d.meta?.commits?.let { "$it commits" }, d.meta?.branches?.let { "$it branches" },
+                d.meta?.tags?.let { "$it tags" }, d.meta?.let { fmtSize(it.sizeBytes) },
+            )
+            if (parts.isNotEmpty()) Txt(parts.joinToString("  ·  "), 12, color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
+        }
+        // path bar
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BarButton(onTree) { Icon(Icons.Default.AccountTree, "File tree", Modifier.size(18.dp), tint = p.text) }
-                Row(
-                    Modifier.widthIn(max = 200.dp).height(36.dp).clip(RoundedCornerShape(6.dp)).background(p.bgSurface)
-                        .border(1.dp, p.border, RoundedCornerShape(6.dp))
-                        .clickable { openSheet(SheetKind.Branch(e.id)) }.padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.Default.CallSplit, null, Modifier.size(14.dp), tint = p.muted)
-                    Txt(e.branch, 13, mono = true, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                    Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp), tint = p.muted)
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt("/", 13, color = p.muted, mono = true, modifier = Modifier.clickable { vm.goTo("") })
+                    var acc = ""
+                    d.sub.split('/').filter { it.isNotEmpty() }.forEach { seg ->
+                        acc = if (acc.isEmpty()) seg else "$acc/$seg"
+                        val target = acc
+                        Txt(" $seg ", 13, mono = true, modifier = Modifier.clickable { vm.goTo(target) })
+                        Txt("/", 13, color = p.muted, mono = true)
+                    }
                 }
-                BarButton({ openSheet(SheetKind.Add) }) {
-                    Icon(Icons.Default.Add, "Add", Modifier.size(18.dp), tint = p.text)
-                    Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp), tint = p.muted)
-                }
+                BarButton({ openSheet(SheetKind.Add) }) { Icon(Icons.Default.Add, "Add", Modifier.size(18.dp), tint = p.text) }
             }
         }
         // diverged / behind banner
@@ -277,15 +283,9 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                 }
             }
         }
-        // path bar
-        if (d.sub.isNotEmpty()) item { Breadcrumbs(e.name, d.sub) { vm.goTo(it) } }
         // file table
         item {
             GCard(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().background(p.bgRaised).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Txt("Name", 12, FontWeight.SemiBold, p.muted, modifier = Modifier.weight(1f))
-                    Txt("Last update", 12, FontWeight.SemiBold, p.muted)
-                }
                 if (d.sub.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().clickable { vm.up() }.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Folder, null, Modifier.size(18.dp), tint = p.accent)
@@ -295,8 +295,8 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                     HorizontalDivider(color = p.border)
                 }
                 if (d.files.isEmpty()) Txt("Empty folder", 13, color = p.muted, modifier = Modifier.padding(14.dp))
-                d.files.forEach { f ->
-                    HorizontalDivider(color = p.border)
+                d.files.forEachIndexed { fi, f ->
+                    if (fi > 0 || d.sub.isNotEmpty()) HorizontalDivider(color = p.border)
                     Row(
                         Modifier.fillMaxWidth().clickable { if (f.isDir) vm.navigate(f.name) else vm.openFile(f.name) }.padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -483,3 +483,6 @@ private fun CommitDetailView(vm: AppViewModel, cd: CommitDetail, onActions: () -
         }
     }
 }
+
+@Composable
+private fun Group2(content: @Composable ColumnScope.() -> Unit) = Group(content)
