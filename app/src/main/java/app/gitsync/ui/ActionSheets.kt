@@ -65,9 +65,8 @@ fun ChangesSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.Changes, busy: Boo
         if (uri != null) {
             val bytes = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
             if (bytes != null) vm.op(e.id, "Apply patch") { r, _, who ->
-                // format-patch output carries commits, plain diffs only touch the working tree
-                if (String(bytes, 0, minOf(bytes.size, 200)).startsWith("From ")) GitActions.am(r, bytes, who)
-                else "Applied to ${GitActions.apply(r, bytes).size} files"
+                val n = GitActions.apply(r, bytes).size
+                if (n == 0) "Patch changed nothing" else "Applied to $n ${if (n == 1) "file" else "files"}"
             }
         }
         set(null)
