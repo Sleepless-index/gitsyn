@@ -129,7 +129,7 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState, openSheet: (SheetKind) -> Unit
     }
 }
 
-private const val VERSION = "0.9.0"
+private const val VERSION = "0.9.1"
 
 private fun interval(min: Int) = if (min < 60) "$min min" else if (min == 60) "hour" else "${min / 60} hours"
 

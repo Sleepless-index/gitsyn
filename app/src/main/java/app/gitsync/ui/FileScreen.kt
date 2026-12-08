@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -19,6 +20,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -56,6 +62,7 @@ fun FileScreen(vm: AppViewModel, repoId: String?, doc: FileDoc, startEditing: Bo
     var confirmDiscard by remember { mutableStateOf(false) }
     var confirmOverwrite by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var finding by remember(doc.path) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun leaveEditor() {
         dirty = false; editing = false
@@ -88,14 +95,20 @@ fun FileScreen(vm: AppViewModel, repoId: String?, doc: FileDoc, startEditing: Bo
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(Icons.AutoMirrored.Filled.ArrowBack, p.accent) { back() }
             Column(Modifier.weight(1f)) {
-                Txt(name, 16, FontWeight.Bold, maxLines = 1)
-                Txt(fmtSize(doc.size), 12, color = p.muted, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Txt(name, 16, FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    if (editing && dirty) Dot(p.warn, 7)
+                }
+                Txt(if (editing) doc.path else fmtSize(doc.size), 12, color = p.muted, mono = editing, maxLines = 1)
             }
             if (hasPreview && hasSource && !editing) {
                 IconBtn(if (source) Icons.Default.Visibility else Icons.Default.Code) { source = !source }
             }
             if (editing) {
-                ActionBtn("Save", Icons.Default.Check, filled = true, enabled = dirty && !saving) { save(false) }
+                IconBtn(Icons.AutoMirrored.Filled.Undo, if (editor.canUndo) p.text else p.muted.copy(alpha = .4f)) { editor.undo() }
+                IconBtn(Icons.AutoMirrored.Filled.Redo, if (editor.canRedo) p.text else p.muted.copy(alpha = .4f)) { editor.redo() }
+                IconBtn(Icons.Default.Search, if (finding) p.accent else p.muted) { finding = !finding; if (!finding) editor.clearFind() }
+                ActionBtn("Save", null, filled = true, enabled = dirty && !saving) { save(false) }
                 Spacer(Modifier.width(6.dp))
             } else if (doc.editable) {
                 IconBtn(Icons.Default.Edit, p.accent) { editing = true }
@@ -113,7 +126,7 @@ fun FileScreen(vm: AppViewModel, repoId: String?, doc: FileDoc, startEditing: Bo
         }
         Crossfade(view, Modifier.weight(1f).fillMaxWidth(), label = "file") { v ->
             when (v) {
-                "edit" -> CodeEditor(doc.path, doc.text, editor) { dirty = true }
+                "edit" -> EditorBody(doc, editor, finding) { dirty = true }
                 "markdown" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
                     ReadmeView(doc.text, repoPath, doc.path.substringBeforeLast('/', ""))
                 }
@@ -211,5 +224,71 @@ private fun SvgView(repoPath: String, doc: FileDoc) {
             },
             onRelease = { it.destroy() },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditorBody(doc: FileDoc, editor: EditorHandle, finding: Boolean, onChange: () -> Unit) {
+    val p = pal()
+    var q by remember { mutableStateOf("") }
+    var r by remember { mutableStateOf("") }
+    var matchCase by remember { mutableStateOf(false) }
+    var whole by remember { mutableStateOf(false) }
+    var regex by remember { mutableStateOf(false) }
+    fun run() = editor.find(q, matchCase, whole, regex)
+    val ending = if (doc.crlf) "CRLF" else "LF"
+
+    Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
+        AnimatedVisibility(finding) {
+            Column(Modifier.fillMaxWidth().background(p.bgSurface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Field(q, { q = it; run() }, "Find", Modifier.weight(1f))
+                    Txt(if (q.isEmpty()) "" else "${editor.current} of ${editor.matches}", 12, color = p.muted)
+                    IconBtn(Icons.Default.KeyboardArrowUp) { editor.step(false) }
+                    IconBtn(Icons.Default.KeyboardArrowDown) { editor.step(true) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field(r, { r = it }, "Replace", Modifier.weight(1f))
+                    ActionBtn("Replace", enabled = editor.matches > 0) { editor.replaceCurrent(r) }
+                    ActionBtn("All", enabled = editor.matches > 0) { editor.replaceAll(r) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    @Composable
+                    fun toggle(label: String, on: Boolean, set: (Boolean) -> Unit) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(6.dp)).background(if (on) p.accent else p.bgRaised)
+                                .clickable { set(!on); run() }.padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) { Txt(label, 12, FontWeight.SemiBold, if (on) androidx.compose.ui.graphics.Color.White else p.text) }
+                    }
+                    toggle("Aa", matchCase) { matchCase = it }
+                    toggle("Whole word", whole) { whole = it }
+                    toggle(".*", regex) { regex = it }
+                }
+            }
+            HorizontalDivider(color = p.border)
+        }
+        CodeEditor(doc.path, doc.text, editor, Modifier.weight(1f).fillMaxWidth(), onChange)
+        Row(
+            Modifier.fillMaxWidth().background(p.bgSurface).height(28.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Txt("Ln ${editor.line}, Col ${editor.col}", 11, color = p.muted)
+            Txt(langName(doc.path), 11, color = p.muted)
+            Txt("UTF-8", 11, color = p.muted)
+            Txt(ending, 11, color = p.muted)
+        }
+        if (WindowInsets.isImeVisible) Row(
+            Modifier.fillMaxWidth().background(p.bgSurface).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf("⇥" to "    ", "(" to "(", ")" to ")", "{" to "{", "}" to "}", "[" to "[", "]" to "]", "\"" to "\"", "'" to "'", "=" to "=", ":" to ":", ";" to ";", "#" to "#", "/" to "/", "<" to "<", ">" to ">").forEach { (label, text) ->
+                Box(
+                    Modifier.defaultMinSize(minWidth = 38.dp).height(38.dp).clip(RoundedCornerShape(8.dp)).background(p.bgRaised)
+                        .clickable { editor.insert(text) }.padding(horizontal = 6.dp),
+                    Alignment.Center,
+                ) { Txt(label, 15, FontWeight.SemiBold, mono = true) }
+            }
+        }
     }
 }
