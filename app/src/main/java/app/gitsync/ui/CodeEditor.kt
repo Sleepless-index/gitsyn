@@ -129,8 +129,8 @@ internal class CodeView(
 ) : ScrollView(context) {
     private val lang = langOf(path)
     private val highlight = Runnable { applyHighlight() }
-    private val field = NumEdit(context)
-    val edit: EditText get() = field
+    private val input = NumEdit(context)
+    val edit: EditText get() = input
 
     private val undoStack = ArrayList<Op>()
     private val redoStack = ArrayList<Op>()
@@ -143,7 +143,7 @@ internal class CodeView(
         val density = resources.displayMetrics.density
         val pad = (12 * density).toInt()
         val gutter = 46 * density
-        field.apply {
+        input.apply {
             typeface = Typeface.MONOSPACE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(textColor)
@@ -179,16 +179,16 @@ internal class CodeView(
             })
         }
         isFillViewport = true
-        addView(field, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(input, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setOnScrollChangeListener { _, _, _, _, _ -> schedule(80) }
         schedule(0)
     }
 
     private fun updatePos(offset: Int) {
         val o = offset.coerceAtLeast(0)
-        val l = field.lineOf(o)
+        val l = input.lineOf(o)
         handle.line = l + 1
-        handle.col = o - field.starts[l] + 1
+        handle.col = o - input.starts[l] + 1
     }
 
     private fun flags() {
@@ -211,17 +211,17 @@ internal class CodeView(
     }
 
     private fun swap(from: Op, undo: Boolean) {
-        val e = field.text
+        val e = input.text
         applying = true
         if (undo) {
             e.replace(from.start, from.start + from.new.length, from.old)
-            field.setSelection((from.start + from.old.length).coerceAtMost(e.length))
+            input.setSelection((from.start + from.old.length).coerceAtMost(e.length))
         } else {
             e.replace(from.start, from.start + from.old.length, from.new)
-            field.setSelection((from.start + from.new.length).coerceAtMost(e.length))
+            input.setSelection((from.start + from.new.length).coerceAtMost(e.length))
         }
         applying = false
-        field.bringPointIntoView(field.selectionStart.coerceAtLeast(0))
+        input.bringPointIntoView(input.selectionStart.coerceAtLeast(0))
         flags()
     }
 
@@ -238,11 +238,11 @@ internal class CodeView(
     }
 
     fun insert(text: String) {
-        val e = field.text
-        val a = field.selectionStart.coerceAtLeast(0)
-        val b = field.selectionEnd.coerceAtLeast(a)
+        val e = input.text
+        val a = input.selectionStart.coerceAtLeast(0)
+        val b = input.selectionEnd.coerceAtLeast(a)
         e.replace(a, b, text)
-        field.setSelection((a + text.length).coerceAtMost(e.length))
+        input.setSelection((a + text.length).coerceAtMost(e.length))
     }
 
     // ---- find and replace ----
@@ -257,8 +257,8 @@ internal class CodeView(
             Regex(if (whole) "\\b(?:$body)\\b" else body, if (matchCase) emptySet() else setOf(RegexOption.IGNORE_CASE))
         }.getOrNull()
         query = rx
-        ranges = if (rx == null) emptyList() else rx.findAll(field.text).filter { it.value.isNotEmpty() }.take(5000).map { it.range }.toList()
-        val from = field.selectionStart.coerceAtLeast(0)
+        ranges = if (rx == null) emptyList() else rx.findAll(input.text).filter { it.value.isNotEmpty() }.take(5000).map { it.range }.toList()
+        val from = input.selectionStart.coerceAtLeast(0)
         idx = ranges.indexOfFirst { it.first >= from }.let { if (it < 0) 0 else it }
         handle.matches = ranges.size
         mark(scroll = true)
@@ -271,13 +271,13 @@ internal class CodeView(
     }
 
     private fun clearMarks() {
-        val e = field.text
+        val e = input.text
         e.getSpans(0, e.length, MatchSpan::class.java).forEach { e.removeSpan(it) }
     }
 
     private fun mark(scroll: Boolean) {
         clearMarks()
-        val e = field.text
+        val e = input.text
         handle.current = if (ranges.isEmpty()) 0 else idx + 1
         ranges.take(400).forEachIndexed { i, r ->
             if (r.last + 1 <= e.length) e.setSpan(MatchSpan(if (i == idx) 0xFF8A6A1F.toInt() else 0x554A3B12), r.first, r.last + 1, Editable.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -285,9 +285,9 @@ internal class CodeView(
         if (ranges.isNotEmpty() && idx in ranges.indices) {
             val r = ranges[idx]
             if (r.last + 1 <= e.length) {
-                field.setSelection(r.first)
-                if (scroll) field.layout?.let { l ->
-                    val y = l.getLineTop(l.getLineForOffset(r.first)) + field.totalPaddingTop
+                input.setSelection(r.first)
+                if (scroll) input.layout?.let { l ->
+                    val y = l.getLineTop(l.getLineForOffset(r.first)) + input.totalPaddingTop
                     smoothScrollTo(0, (y - height / 3).coerceAtLeast(0))
                 }
             }
@@ -297,26 +297,26 @@ internal class CodeView(
     fun replaceCurrent(r: String) {
         if (ranges.isEmpty() || idx !in ranges.indices) return
         val rg = ranges[idx]
-        val e = field.text
+        val e = input.text
         e.replace(rg.first, rg.last + 1, r)
-        field.setSelection((rg.first + r.length).coerceAtMost(e.length))
+        input.setSelection((rg.first + r.length).coerceAtMost(e.length))
         refind()
     }
 
     fun replaceAll(r: String) {
         val rx = query ?: return
         if (ranges.isEmpty()) return
-        val e = field.text
+        val e = input.text
         val out = rx.replace(e.toString()) { r }
         e.replace(0, e.length, out)
-        field.setSelection(0)
+        input.setSelection(0)
         refind()
     }
 
     private fun refind() {
         val rx = query ?: return
-        ranges = rx.findAll(field.text).filter { it.value.isNotEmpty() }.take(5000).map { it.range }.toList()
-        val from = field.selectionStart.coerceAtLeast(0)
+        ranges = rx.findAll(input.text).filter { it.value.isNotEmpty() }.take(5000).map { it.range }.toList()
+        val from = input.selectionStart.coerceAtLeast(0)
         idx = ranges.indexOfFirst { it.first >= from }.let { if (it < 0) 0 else it }
         handle.matches = ranges.size
         mark(scroll = true)
@@ -329,11 +329,11 @@ internal class CodeView(
 
     private fun applyHighlight() {
         if (lang == Lang.PLAIN) return
-        val layout = field.layout ?: return schedule(50)
+        val layout = input.layout ?: return schedule(50)
         val screen = height.coerceAtLeast(1)
         val first = layout.getLineForVertical((scrollY - screen).coerceAtLeast(0))
         val last = layout.getLineForVertical(scrollY + screen * 2)
-        val editable = field.text
+        val editable = input.text
         val from = layout.getLineStart(first)
         val to = layout.getLineEnd(last).coerceAtMost(editable.length)
         editable.getSpans(0, editable.length, SyntaxSpan::class.java).forEach { editable.removeSpan(it) }
@@ -345,7 +345,7 @@ internal class CodeView(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         // keep the cursor in view when the keyboard opens
-        if (h < oldh) post { field.bringPointIntoView(field.selectionStart.coerceAtLeast(0)) }
+        if (h < oldh) post { input.bringPointIntoView(input.selectionStart.coerceAtLeast(0)) }
         schedule(0)
     }
 }
