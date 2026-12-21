@@ -227,11 +227,23 @@ object GitOps {
                     val start = lines.indexOfFirst { it.startsWith("@@") }
                     val body = if (start >= 0) lines.drop(start) else listOf("(binary or empty change)")
                     val path = if (en.changeType == DiffEntry.ChangeType.DELETE) en.oldPath else en.newPath
-                    files += FileDiff(path, body.count { it.startsWith("+") }, body.count { it.startsWith("-") }, body.take(400))
+                    val deleted = en.changeType == DiffEntry.ChangeType.DELETE
+                    // no text hunks means binary (or empty): keep the object id so an image can be drawn
+                    val blob = if (start >= 0) null else (if (deleted) en.oldId else en.newId)
+                        ?.takeIf { it.isComplete }?.toObjectId()?.name()?.takeIf { it != ObjectId.zeroId().name() }
+                    files += FileDiff(path, body.count { it.startsWith("+") }, body.count { it.startsWith("-") }, body.take(400), blob, deleted)
                 }
             }
             CommitDetail(toItem(c), files, title)
         }
+    }
+
+    /** Raw content of a git object, or null if it is missing or larger than [max] bytes. */
+    fun blob(e: RepoEntry, id: String, max: Long = 25L * 1024 * 1024): ByteArray? = open(e).use { g ->
+        runCatching {
+            val loader = g.repository.open(ObjectId.fromString(id))
+            if (loader.size > max) null else loader.bytes
+        }.getOrNull()
     }
 
     fun workingDiff(e: RepoEntry, path: String): List<String> {

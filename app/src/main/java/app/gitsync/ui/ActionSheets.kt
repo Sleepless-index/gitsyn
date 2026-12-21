@@ -73,16 +73,18 @@ fun ChangesSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.Changes, busy: Boo
     }
     BottomSheet({ set(null) }) {
         Txt("Changes", 20, FontWeight.Bold)
-        SheetRow(Icons.Default.Inventory2, "Stash changes", enabled = dirty && !busy) {
-            val m = k.message
-            vm.op(e.id, "Stash") { r, _, who -> GitActions.stash(r, m, who) }
-            k.onStashed(); set(null)
-        }
-        SheetRow(Icons.Default.Layers, "Stashes", enabled = !busy) { set(SheetKind.Stash(e.id)) }
-        SheetRow(Icons.Default.Edit, "Rewrite recent commits", enabled = !k.inOperation && !busy) { set(SheetKind.Rewrite(e.id)) }
-        SheetRow(Icons.Default.Description, "Apply patch file", enabled = !busy) { patchPicker.launch(arrayOf("*/*")) }
-        SheetRow(Icons.Default.Delete, "Discard all changes", danger = true, enabled = dirty && !busy) { discarding = true }
-        SheetRow(Icons.Default.CleaningServices, "Remove untracked files", danger = true, enabled = !k.inOperation && !busy) { cleaning = true }
+        SheetGrid(listOf(
+            { m -> SheetRow(Icons.Default.Inventory2, "Stash changes", enabled = dirty && !busy, modifier = m, tile = true) {
+                val msg = k.message
+                vm.op(e.id, "Stash") { r, _, who -> GitActions.stash(r, msg, who) }
+                k.onStashed(); set(null)
+            } },
+            { m -> SheetRow(Icons.Default.Layers, "Stashes", enabled = !busy, modifier = m, tile = true) { set(SheetKind.Stash(e.id)) } },
+            { m -> SheetRow(Icons.Default.Edit, "Rewrite recent commits", enabled = !k.inOperation && !busy, modifier = m, tile = true) { set(SheetKind.Rewrite(e.id)) } },
+            { m -> SheetRow(Icons.Default.Description, "Apply patch file", enabled = !busy, modifier = m, tile = true) { patchPicker.launch(arrayOf("*/*")) } },
+            { m -> SheetRow(Icons.Default.Delete, "Discard all changes", danger = true, enabled = dirty && !busy, modifier = m, tile = true) { discarding = true } },
+            { m -> SheetRow(Icons.Default.CleaningServices, "Remove untracked files", danger = true, enabled = !k.inOperation && !busy, modifier = m, tile = true) { cleaning = true } },
+        ))
     }
     if (cleaning) {
         val untracked = k.untracked

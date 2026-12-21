@@ -70,7 +70,11 @@ data class CloneProgress(
     val finished: List<String> = emptyList(),
 )
 
-data class FileDiff(val path: String, val added: Int, val removed: Int, val lines: List<String>)
+/** [blob] is the git object of a binary file's content (the removed version if [deleted]), so images can be shown. */
+data class FileDiff(
+    val path: String, val added: Int, val removed: Int, val lines: List<String>,
+    val blob: String? = null, val deleted: Boolean = false,
+)
 
 data class CommitDetail(val commit: CommitItem, val files: List<FileDiff>, val title: String? = null)
 

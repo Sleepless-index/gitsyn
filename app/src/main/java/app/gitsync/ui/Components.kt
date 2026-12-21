@@ -288,7 +288,7 @@ fun SheetRow(
             Icon(icon, null, Modifier.size(18.dp), tint = if (danger) p.danger else if (selected) p.accent else p.muted)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Txt(title, 14, FontWeight.Medium, if (danger) p.danger else p.text, mono = mono, maxLines = 1)
+            Txt(title, 14, FontWeight.Medium, if (danger) p.danger else p.text, mono = mono, maxLines = if (tile) 2 else 1)
             if (sub != null) Txt(sub, 11, color = p.muted, maxLines = 1)
         }
         trailing?.invoke()

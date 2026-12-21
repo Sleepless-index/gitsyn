@@ -224,16 +224,18 @@ private fun statusWords(st: RepoStatus): String {
 private fun RepoRow(vm: AppViewModel, ui: UiState, r: app.gitsync.data.RepoEntry) {
     val p = pal()
     val st = ui.statuses[r.id] ?: RepoStatus()
+    val busy = r.id in ui.busy
     GCard(Modifier.fillMaxWidth(), onClick = { vm.openRepo(r.id) }) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.padding(top = 5.dp)) {
-                if (r.id in ui.busy) CircularProgressIndicator(Modifier.size(8.dp), strokeWidth = 1.5.dp, color = p.accent)
-                else Dot(stateColor(st.state, p))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row {
-                    if (r.owner.isNotBlank()) Txt("${r.owner} / ", 13, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                    Txt(r.name, 13, FontWeight.SemiBold, maxLines = 1)
+        // the status colour runs down the left edge instead of a dot
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(5.dp).fillMaxHeight().background(if (busy) p.accent else stateColor(st.state, p)))
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.weight(1f)) {
+                        if (r.owner.isNotBlank()) Txt("${r.owner} / ", 13, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                        Txt(r.name, 13, FontWeight.SemiBold, maxLines = 1)
+                    }
+                    if (busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = p.accent)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Txt(statusWords(st), 12, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f))

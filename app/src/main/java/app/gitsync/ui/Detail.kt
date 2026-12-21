@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -486,8 +487,28 @@ private fun CommitDetailView(vm: AppViewModel, cd: CommitDetail, onActions: () -
                 }
                 if (open) {
                     HorizontalDivider(color = p.border)
-                    DiffLines(f.lines, f.path)
+                    if (f.blob != null && hasThumb(f.path)) CommitImage(vm, f.blob, f.deleted) else DiffLines(f.lines, f.path)
                 }
+            }
+        }
+    }
+}
+
+/** The picture itself for an image that was added, changed or removed in a commit. */
+@Composable
+private fun CommitImage(vm: AppViewModel, blob: String, deleted: Boolean) {
+    val p = pal()
+    val loaded by produceState<Pair<Boolean, android.graphics.Bitmap?>>(false to null, blob) { value = true to vm.blobBytes(blob)?.let { decodeImage(it) } }
+    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (deleted) Txt("Removed in this commit", 12, color = p.muted)
+        val b = loaded.second
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.bgRaised), Alignment.Center) {
+            if (b != null) androidx.compose.foundation.Image(
+                b.asImageBitmap(), null, Modifier.fillMaxWidth().heightIn(max = 480.dp).padding(6.dp),
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            ) else Box(Modifier.fillMaxWidth().height(120.dp), Alignment.Center) {
+                if (loaded.first) Txt("Can't preview this image", 13, color = p.muted)
+                else CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = p.accent)
             }
         }
     }

@@ -63,6 +63,25 @@ private fun loadThumb(file: File, px: Int): Bitmap? = runCatching {
     }
 }.getOrNull()
 
+/** Decodes image bytes (first frame for animated ones), scaled down so the longest side is at most [maxSide]. */
+fun decodeImage(bytes: ByteArray, maxSide: Int = 2048): Bitmap? = runCatching {
+    if (Build.VERSION.SDK_INT >= 28) {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { dec, info, _ ->
+            dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val side = max(info.size.width, info.size.height)
+            if (side > maxSide) {
+                val k = maxSide.toFloat() / side
+                dec.setTargetSize(max(1, (info.size.width * k).toInt()), max(1, (info.size.height * k).toInt()))
+            }
+        }
+    } else {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val side = max(bounds.outWidth, bounds.outHeight)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = max(1, side / maxSide) })
+    }
+}.getOrNull()
+
 /** True when [name] should get a picture preview instead of a type icon. */
 fun hasThumb(name: String) = FileTypes.of(name) == "image"
 

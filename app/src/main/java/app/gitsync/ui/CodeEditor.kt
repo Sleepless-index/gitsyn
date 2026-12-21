@@ -63,7 +63,9 @@ private class Op(val start: Int, val old: String, var new: String, val time: Lon
 /** An EditText that draws line numbers in its left padding and tints the cursor line. */
 private class NumEdit(context: android.content.Context) : EditText(context) {
     var starts = intArrayOf(0)
-    var onSelection: (Int) -> Unit = {}
+    // The EditText constructor already calls onSelectionChanged, before this class's own fields exist,
+    // so this must be nullable and read with ?. (a non-null default is still null at that point and crashes).
+    var onSelection: ((Int) -> Unit)? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.RIGHT; typeface = Typeface.MONOSPACE }
     var numColor = 0
     var lineColor = 0
@@ -90,7 +92,7 @@ private class NumEdit(context: android.content.Context) : EditText(context) {
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
-        onSelection(selStart)
+        onSelection?.invoke(selStart)
     }
 
     override fun onDraw(canvas: Canvas) {

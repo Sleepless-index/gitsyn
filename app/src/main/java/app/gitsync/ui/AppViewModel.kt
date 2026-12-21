@@ -595,6 +595,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         true
     }
 
+    /** Content of a git object of the open repo, for showing images that were part of a commit. */
+    suspend fun blobBytes(id: String): ByteArray? {
+        val e = _d.value.repoId?.let { repo(it) } ?: return null
+        return withContext(Dispatchers.IO) { GitOps.blob(e, id) }
+    }
+
     suspend fun hunks(path: String): List<Hunk> {
         val e = _d.value.repoId?.let { repo(it) } ?: return emptyList()
         return withContext(Dispatchers.IO) { runCatching { Parts.hunks(e, path) }.getOrDefault(emptyList()) }
