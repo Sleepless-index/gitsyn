@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import app.gitsync.R
 import app.gitsync.git.FileTypes
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
@@ -36,6 +38,8 @@ fun FileIcon(name: String, size: Int = 18) {
     Image(painterResource(res), null, Modifier.size(size.dp))
 }
 
+// the card lists every row at once, so decode a few images at a time
+private val thumbGate = Semaphore(3)
 private const val MAX_THUMB_FILE = 40L * 1024 * 1024
 private val thumbCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -71,7 +75,7 @@ fun FileThumb(file: File, name: String, size: Int = 44) {
         value = withContext(Dispatchers.IO) {
             if (!file.isFile || file.length() > MAX_THUMB_FILE) return@withContext null
             val key = "${file.path}:${file.lastModified()}:${file.length()}"
-            thumbCache.get(key) ?: loadThumb(file, px)?.also { thumbCache.put(key, it) }
+            thumbCache.get(key) ?: thumbGate.withPermit { loadThumb(file, px) }?.also { thumbCache.put(key, it) }
         }
     }
     Box(Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(p.bgRaised), Alignment.Center) {

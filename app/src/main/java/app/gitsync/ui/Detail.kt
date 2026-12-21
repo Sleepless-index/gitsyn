@@ -219,7 +219,7 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
     val p = pal()
     val latest = d.commits.firstOrNull()
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // latest commit, one row
         if (latest != null && d.sub.isEmpty()) item {
             Group2 {
@@ -288,51 +288,52 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                 }
             }
         }
-        // file list: one rounded card per entry, so the ⋮ sits inside its own file
-        if (d.sub.isNotEmpty()) item(key = "..") {
-            GCard(Modifier.fillMaxWidth(), onClick = { vm.up() }) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Folder, null, Modifier.size(20.dp), tint = p.accent)
-                    Spacer(Modifier.width(12.dp))
-                    Txt("..", 14, mono = true)
+        // file table: one card, rows separated by dividers
+        item {
+            GCard(Modifier.fillMaxWidth()) {
+                if (d.sub.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().clickable { vm.up() }.heightIn(min = 52.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Folder, null, Modifier.size(20.dp), tint = p.accent)
+                        Spacer(Modifier.width(12.dp))
+                        Txt("..", 14, mono = true)
+                    }
+                    HorizontalDivider(color = p.border)
                 }
-            }
-        }
-        if (d.files.isEmpty()) item(key = "empty") {
-            GCard(Modifier.fillMaxWidth()) { Txt("Empty folder", 13, color = p.muted, modifier = Modifier.padding(14.dp)) }
-        }
-        items(d.files, key = { it.name }) { f ->
-            val path = if (d.sub.isEmpty()) f.name else "${d.sub}/${f.name}"
-            GCard(Modifier.fillMaxWidth(), onClick = { if (f.isDir) vm.navigate(f.name) else vm.openFile(f.name) }) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    when {
-                        f.isDir -> Icon(Icons.Default.Folder, null, Modifier.size(20.dp), tint = p.accent)
-                        hasThumb(f.name) -> FileThumb(java.io.File(e.path, path), f.name, 44)
-                        else -> FileIcon(f.name, 20)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Txt(f.name, 14, maxLines = 1, modifier = Modifier.weight(1f))
-                    d.fileTimes?.let { times ->
-                        val changed = d.changes.any { it.path == path || f.isDir && it.path.startsWith("$path/") }
-                        val time = times[f.name]
-                        Spacer(Modifier.width(8.dp))
+                if (d.files.isEmpty()) Txt("Empty folder", 13, color = p.muted, modifier = Modifier.padding(14.dp))
+                d.files.forEachIndexed { fi, f ->
+                    if (fi > 0 || d.sub.isNotEmpty()) HorizontalDivider(color = p.border)
+                    val path = if (d.sub.isEmpty()) f.name else "${d.sub}/${f.name}"
+                    Row(
+                        Modifier.fillMaxWidth().clickable { if (f.isDir) vm.navigate(f.name) else vm.openFile(f.name) }
+                            .heightIn(min = 52.dp).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         when {
-                            // folders keep their date unless nothing in them has been committed
-                            changed && (!f.isDir || time == null) -> StateTag("Uncommitted", p.warn)
-                            time != null -> Txt(ago(time), 13, color = p.muted, maxLines = 1)
-                            !f.isDir -> StateTag("Ignored", p.muted)
-                            else -> {}
+                            f.isDir -> Icon(Icons.Default.Folder, null, Modifier.size(20.dp), tint = p.accent)
+                            hasThumb(f.name) -> FileThumb(java.io.File(e.path, path), f.name, 44)
+                            else -> FileIcon(f.name, 20)
                         }
+                        Spacer(Modifier.width(12.dp))
+                        Txt(f.name, 14, maxLines = 1, modifier = Modifier.weight(1f))
+                        d.fileTimes?.let { times ->
+                            val changed = d.changes.any { it.path == path || f.isDir && it.path.startsWith("$path/") }
+                            val time = times[f.name]
+                            Spacer(Modifier.width(8.dp))
+                            when {
+                                // folders keep their date unless nothing in them has been committed
+                                changed && (!f.isDir || time == null) -> StateTag("Uncommitted", p.warn)
+                                time != null -> Txt(ago(time), 13, color = p.muted, maxLines = 1)
+                                !f.isDir -> StateTag("Ignored", p.muted)
+                                else -> {}
+                            }
+                        }
+                        Spacer(Modifier.width(2.dp))
+                        Box(
+                            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                                .clickable { openSheet(SheetKind.FileActions(e.id, path, f.isDir)) },
+                            Alignment.Center,
+                        ) { Icon(Icons.Default.MoreVert, "More", Modifier.size(20.dp), tint = p.muted) }
                     }
-                    Spacer(Modifier.width(2.dp))
-                    Box(
-                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
-                            .clickable { openSheet(SheetKind.FileActions(e.id, path, f.isDir)) },
-                        Alignment.Center,
-                    ) { Icon(Icons.Default.MoreVert, "More", Modifier.size(20.dp), tint = p.muted) }
                 }
             }
         }
