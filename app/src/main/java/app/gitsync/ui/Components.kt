@@ -77,7 +77,7 @@ fun GCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = pal()
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(12.dp)
     val m = modifier.clip(shape).background(p.bgSurface).border(1.dp, p.border, shape)
     Column(if (onClick != null) m.clickable(onClick = onClick) else m, content = content)
 }
@@ -85,7 +85,7 @@ fun GCard(
 @Composable
 fun BranchChip(text: String) {
     val p = pal()
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(6.dp)
     Box(Modifier.clip(shape).background(p.bgRaised).border(1.dp, p.border, shape).padding(horizontal = 6.dp, vertical = 2.dp)) {
         Txt(text, 11, color = p.text, mono = true, maxLines = 1)
     }
@@ -98,7 +98,7 @@ fun Dot(color: Color, size: Int = 8) {
 
 @Composable
 fun IconBtn(icon: ImageVector, tint: Color = pal().muted, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick), Alignment.Center) {
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick), Alignment.Center) {
         Icon(icon, null, Modifier.size(20.dp), tint = tint)
     }
 }
@@ -114,7 +114,7 @@ fun ActionBtn(
     onClick: () -> Unit,
 ) {
     val p = pal()
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(9.dp)
     val fg = if (filled) Color.White else p.text
     Row(
         modifier.height(36.dp).clip(shape)
@@ -229,7 +229,7 @@ fun BottomSheet(
             Modifier.align(Alignment.BottomCenter).then(slide).offset { IntOffset(0, drag.roundToInt()) }
                 .fillMaxWidth().statusBarsPadding().padding(top = 24.dp)
                 .then(if (tall) Modifier.fillMaxHeight() else Modifier)
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.bgSurface)
+                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(p.bgSurface)
                 .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
                 .imePadding().navigationBarsPadding(),
         ) {
@@ -271,18 +271,20 @@ fun SheetRow(
     mono: Boolean = false,
     enabled: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    tile: Boolean = false,
     onClick: () -> Unit,
 ) {
     val p = pal()
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f).clip(shape)
-            .background(if (selected) p.accent.copy(alpha = 0.16f) else Color.Transparent)
+        modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f).clip(shape)
+            .background(if (selected) p.accent.copy(alpha = 0.16f) else if (tile) p.bgRaised.copy(alpha = 0.55f) else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick)
             .heightIn(min = 54.dp).padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = if (trailing == null) 8.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(p.bgRaised), Alignment.Center) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(p.bgRaised), Alignment.Center) {
             Icon(icon, null, Modifier.size(18.dp), tint = if (danger) p.danger else if (selected) p.accent else p.muted)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -293,6 +295,16 @@ fun SheetRow(
     }
 }
 
+/** Lays sheet choices out two per row so long menus stay short. An odd last item gets a full row. */
+@Composable
+fun SheetGrid(items: List<@Composable (Modifier) -> Unit>) {
+    items.chunked(2).forEach { pair ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pair.forEach { item -> item(Modifier.weight(1f)) }
+        }
+    }
+}
+
 /** Press and hold for 1.5s to confirm a destructive action. */
 @Composable
 fun HoldButton(label: String, onConfirmed: () -> Unit) {
@@ -300,7 +312,7 @@ fun HoldButton(label: String, onConfirmed: () -> Unit) {
     val prog = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var done by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(12.dp)
     Box(
         Modifier.fillMaxWidth().height(48.dp).clip(shape).background(p.bgRaised).border(1.dp, p.danger, shape)
             .pointerInput(Unit) {
@@ -374,14 +386,14 @@ fun needsAttention(s: RepoState) =
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val p = pal()
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape).background(p.bgApp).border(1.dp, p.border, shape).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         options.forEachIndexed { i, label ->
             Box(
-                Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(8.dp))
+                Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(12.dp))
                     .background(if (i == selected) p.bgRaised else Color.Transparent)
                     .clickable { onSelect(i) },
                 Alignment.Center,

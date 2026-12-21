@@ -120,12 +120,12 @@ fun FileTreeDrawer(vm: AppViewModel, e: RepoEntry, current: String, state: TreeS
                         val expanded = n.path in state.expanded
                         val selected = n.isDir && n.path == current
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                 .background(if (selected) p.accent.copy(alpha = 0.22f) else Color.Transparent)
                                 .clickable {
                                     if (n.isDir) {
+                                        // only expand / collapse; never navigate the main list
                                         state.expanded = if (expanded) state.expanded - n.path else state.expanded + n.path
-                                        if (!expanded) vm.showFolder(n.path)
                                     } else {
                                         vm.openPath(n.path); close()
                                     }

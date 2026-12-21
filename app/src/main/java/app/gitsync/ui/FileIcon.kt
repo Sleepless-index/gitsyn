@@ -1,19 +1,84 @@
 package app.gitsync.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
+import android.util.LruCache
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import app.gitsync.R
 import app.gitsync.git.FileTypes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.max
 
 @Composable
 fun FileIcon(name: String, size: Int = 18) {
     val type = FileTypes.of(name)
     val res = (if (pal().dark) null else lightIcon(type)) ?: icon(type)
     Image(painterResource(res), null, Modifier.size(size.dp))
+}
+
+private const val MAX_THUMB_FILE = 40L * 1024 * 1024
+private val thumbCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+}
+
+private fun loadThumb(file: File, px: Int): Bitmap? = runCatching {
+    if (Build.VERSION.SDK_INT >= 28) {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { dec, info, _ ->
+            dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val side = max(info.size.width, info.size.height)
+            if (side > px) {
+                val s = px.toFloat() / side
+                dec.setTargetSize(max(1, (info.size.width * s).toInt()), max(1, (info.size.height * s).toInt()))
+            }
+        }
+    } else {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        val side = max(bounds.outWidth, bounds.outHeight)
+        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = max(1, side / px) })
+    }
+}.getOrNull()
+
+/** True when [name] should get a picture preview instead of a type icon. */
+fun hasThumb(name: String) = FileTypes.of(name) == "image"
+
+/** Square preview of an image file; shows the type icon while it loads or if it can't be decoded. */
+@Composable
+fun FileThumb(file: File, name: String, size: Int = 44) {
+    val p = pal()
+    val px = with(LocalDensity.current) { size.dp.roundToPx() } * 2
+    val bmp by produceState<Bitmap?>(null, file.path) {
+        value = withContext(Dispatchers.IO) {
+            if (!file.isFile || file.length() > MAX_THUMB_FILE) return@withContext null
+            val key = "${file.path}:${file.lastModified()}:${file.length()}"
+            thumbCache.get(key) ?: loadThumb(file, px)?.also { thumbCache.put(key, it) }
+        }
+    }
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(p.bgRaised), Alignment.Center) {
+        val b = bmp
+        if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else FileIcon(name)
+    }
 }
 
 private fun icon(type: String): Int = when (type) {

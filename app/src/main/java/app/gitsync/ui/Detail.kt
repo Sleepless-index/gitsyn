@@ -57,7 +57,7 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
                     16, FontWeight.Bold, maxLines = 1,
                 )
                 if (commit == null) Row(
-                    Modifier.clip(RoundedCornerShape(6.dp)).clickable { openSheet(SheetKind.Branch(e.id)) }.padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
+                    Modifier.clip(RoundedCornerShape(9.dp)).clickable { openSheet(SheetKind.Branch(e.id)) }.padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(Icons.Default.CallSplit, null, Modifier.size(14.dp), tint = p.muted)
@@ -165,7 +165,7 @@ private fun DockButton(
 ) {
     val p = pal()
     val haptics = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(14.dp)
     val fg = if (filled) Color.White else p.text
     Row(
         modifier.height(46.dp).alpha(if (enabled) 1f else 0.45f).clip(shape)
@@ -182,7 +182,7 @@ private fun DockButton(
         Icon(icon, null, Modifier.size(18.dp), tint = fg)
         Txt(label, 13, FontWeight.SemiBold, fg, maxLines = 1)
         if (count > 0) Box(
-            Modifier.clip(RoundedCornerShape(9.dp)).background(if (filled) Color.White else p.accent)
+            Modifier.clip(RoundedCornerShape(10.dp)).background(if (filled) Color.White else p.accent)
                 .padding(horizontal = 6.dp, vertical = 1.dp)
         ) { Txt("$count", 11, FontWeight.Bold, if (filled) p.accent else Color.White) }
     }
@@ -194,7 +194,7 @@ private fun DockButton(
 @Composable
 private fun BarButton(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
     val p = pal()
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(9.dp)
     Row(
         Modifier.height(36.dp).widthIn(min = 40.dp).clip(shape).background(p.bgSurface).border(1.dp, p.border, shape)
             .clickable(onClick = onClick).padding(horizontal = 10.dp),
@@ -207,7 +207,7 @@ private fun BarButton(onClick: () -> Unit, content: @Composable RowScope.() -> U
 /** Marks a file whose latest content isn't in any commit yet. */
 @Composable
 private fun StateTag(text: String, color: Color) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(6.dp)
     Box(
         Modifier.clip(shape).background(color.copy(alpha = 0.14f)).border(1.dp, color.copy(alpha = 0.45f), shape)
             .padding(horizontal = 6.dp, vertical = 1.dp)
@@ -219,7 +219,7 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
     val p = pal()
     val latest = d.commits.firstOrNull()
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // latest commit, one row
         if (latest != null && d.sub.isEmpty()) item {
             Group2 {
@@ -288,48 +288,51 @@ private fun FilesTab(vm: AppViewModel, e: RepoEntry, st: RepoStatus, d: DetailSt
                 }
             }
         }
-        // file table
-        item {
-            GCard(Modifier.fillMaxWidth()) {
-                if (d.sub.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().clickable { vm.up() }.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Folder, null, Modifier.size(18.dp), tint = p.accent)
-                        Spacer(Modifier.width(10.dp))
-                        Txt("..", 14, mono = true)
-                    }
-                    HorizontalDivider(color = p.border)
+        // file list: one rounded card per entry, so the ⋮ sits inside its own file
+        if (d.sub.isNotEmpty()) item(key = "..") {
+            GCard(Modifier.fillMaxWidth(), onClick = { vm.up() }) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Folder, null, Modifier.size(20.dp), tint = p.accent)
+                    Spacer(Modifier.width(12.dp))
+                    Txt("..", 14, mono = true)
                 }
-                if (d.files.isEmpty()) Txt("Empty folder", 13, color = p.muted, modifier = Modifier.padding(14.dp))
-                d.files.forEachIndexed { fi, f ->
-                    if (fi > 0 || d.sub.isNotEmpty()) HorizontalDivider(color = p.border)
-                    Row(
-                        Modifier.fillMaxWidth().clickable { if (f.isDir) vm.navigate(f.name) else vm.openFile(f.name) }.padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (f.isDir) Icon(Icons.Default.Folder, null, Modifier.size(18.dp), tint = p.accent)
-                        else FileIcon(f.name)
-                        Spacer(Modifier.width(10.dp))
-                        Txt(f.name, 14, maxLines = 1, modifier = Modifier.weight(1f))
-                        d.fileTimes?.let { times ->
-                            val path = if (d.sub.isEmpty()) f.name else "${d.sub}/${f.name}"
-                            val changed = d.changes.any { it.path == path || f.isDir && it.path.startsWith("$path/") }
-                            val time = times[f.name]
-                            Spacer(Modifier.width(8.dp))
-                            when {
-                                // folders keep their date unless nothing in them has been committed
-                                changed && (!f.isDir || time == null) -> StateTag("Uncommitted", p.warn)
-                                time != null -> Txt(ago(time), 11, color = p.muted)
-                                !f.isDir -> StateTag("Ignored", p.muted)
-                                else -> {}
-                            }
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        Box(
-                            Modifier.size(32.dp).clip(RoundedCornerShape(16.dp))
-                                .clickable { openSheet(SheetKind.FileActions(e.id, if (d.sub.isEmpty()) f.name else "${d.sub}/${f.name}", f.isDir)) },
-                            Alignment.Center,
-                        ) { Icon(Icons.Default.MoreVert, "More", Modifier.size(18.dp), tint = p.muted) }
+            }
+        }
+        if (d.files.isEmpty()) item(key = "empty") {
+            GCard(Modifier.fillMaxWidth()) { Txt("Empty folder", 13, color = p.muted, modifier = Modifier.padding(14.dp)) }
+        }
+        items(d.files, key = { it.name }) { f ->
+            val path = if (d.sub.isEmpty()) f.name else "${d.sub}/${f.name}"
+            GCard(Modifier.fillMaxWidth(), onClick = { if (f.isDir) vm.navigate(f.name) else vm.openFile(f.name) }) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    when {
+                        f.isDir -> Icon(Icons.Default.Folder, null, Modifier.size(20.dp), tint = p.accent)
+                        hasThumb(f.name) -> FileThumb(java.io.File(e.path, path), f.name, 44)
+                        else -> FileIcon(f.name, 20)
                     }
+                    Spacer(Modifier.width(12.dp))
+                    Txt(f.name, 14, maxLines = 1, modifier = Modifier.weight(1f))
+                    d.fileTimes?.let { times ->
+                        val changed = d.changes.any { it.path == path || f.isDir && it.path.startsWith("$path/") }
+                        val time = times[f.name]
+                        Spacer(Modifier.width(8.dp))
+                        when {
+                            // folders keep their date unless nothing in them has been committed
+                            changed && (!f.isDir || time == null) -> StateTag("Uncommitted", p.warn)
+                            time != null -> Txt(ago(time), 13, color = p.muted, maxLines = 1)
+                            !f.isDir -> StateTag("Ignored", p.muted)
+                            else -> {}
+                        }
+                    }
+                    Spacer(Modifier.width(2.dp))
+                    Box(
+                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                            .clickable { openSheet(SheetKind.FileActions(e.id, path, f.isDir)) },
+                        Alignment.Center,
+                    ) { Icon(Icons.Default.MoreVert, "More", Modifier.size(20.dp), tint = p.muted) }
                 }
             }
         }
@@ -359,7 +362,7 @@ private fun Breadcrumbs(root: String, sub: String, onGo: (String) -> Unit) {
             (listOf(root) + parts).forEachIndexed { i, label ->
                 val last = i == parts.size
                 if (i > 0) Txt("/", 13, color = p.muted)
-                Box(Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = !last) { onGo(parts.take(i).joinToString("/")) }.padding(horizontal = 8.dp, vertical = 10.dp)) {
+                Box(Modifier.clip(RoundedCornerShape(9.dp)).clickable(enabled = !last) { onGo(parts.take(i).joinToString("/")) }.padding(horizontal = 8.dp, vertical = 10.dp)) {
                     Txt(label, 13, if (last) FontWeight.Bold else FontWeight.Normal, if (last) p.text else p.accent, mono = true, maxLines = 1)
                 }
             }

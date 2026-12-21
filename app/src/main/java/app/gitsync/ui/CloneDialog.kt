@@ -62,7 +62,7 @@ fun CloneDialog(vm: AppViewModel, c: CloneUi, defaultBase: String) {
         properties = DialogProperties(dismissOnClickOutside = false),
     ) {
         AnimatedVisibility(appear, enter = scaleIn(tween(220), initialScale = 0.88f) + fadeIn(tween(220))) {
-            Surface(color = p.bgSurface, contentColor = p.text, shape = RoundedCornerShape(16.dp)) {
+            Surface(color = p.bgSurface, contentColor = p.text, shape = RoundedCornerShape(22.dp)) {
                 AnimatedContent(
                     targetState = phase,
                     transitionSpec = { (fadeIn(tween(200)) togetherWith fadeOut(tween(120))) using SizeTransform() },
@@ -137,7 +137,7 @@ fun CloneDialog(vm: AppViewModel, c: CloneUi, defaultBase: String) {
 @Composable
 private fun Choice(title: String, path: String, selected: Boolean, enabled: Boolean, note: String?, onClick: () -> Unit) {
     val p = pal()
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f).clip(shape)
             .background(if (selected) p.accent.copy(alpha = 0.14f) else p.bgRaised)

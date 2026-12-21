@@ -257,7 +257,7 @@ private fun EditorBody(doc: FileDoc, editor: EditorHandle, finding: Boolean, onC
                     @Composable
                     fun toggle(label: String, on: Boolean, set: (Boolean) -> Unit) {
                         Box(
-                            Modifier.clip(RoundedCornerShape(6.dp)).background(if (on) p.accent else p.bgRaised)
+                            Modifier.clip(RoundedCornerShape(9.dp)).background(if (on) p.accent else p.bgRaised)
                                 .clickable { set(!on); run() }.padding(horizontal = 10.dp, vertical = 6.dp),
                         ) { Txt(label, 12, FontWeight.SemiBold, if (on) androidx.compose.ui.graphics.Color.White else p.text) }
                     }
@@ -284,7 +284,7 @@ private fun EditorBody(doc: FileDoc, editor: EditorHandle, finding: Boolean, onC
         ) {
             listOf("⇥" to "    ", "(" to "(", ")" to ")", "{" to "{", "}" to "}", "[" to "[", "]" to "]", "\"" to "\"", "'" to "'", "=" to "=", ":" to ":", ";" to ";", "#" to "#", "/" to "/", "<" to "<", ">" to ">").forEach { (label, text) ->
                 Box(
-                    Modifier.defaultMinSize(minWidth = 38.dp).height(38.dp).clip(RoundedCornerShape(8.dp)).background(p.bgRaised)
+                    Modifier.defaultMinSize(minWidth = 38.dp).height(38.dp).clip(RoundedCornerShape(12.dp)).background(p.bgRaised)
                         .clickable { editor.insert(text) }.padding(horizontal = 6.dp),
                     Alignment.Center,
                 ) { Txt(label, 15, FontWeight.SemiBold, mono = true) }

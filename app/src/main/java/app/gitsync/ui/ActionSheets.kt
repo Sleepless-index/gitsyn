@@ -125,19 +125,20 @@ fun FileActionsSheet(vm: AppViewModel, e: RepoEntry, k: SheetKind.FileActions, s
                 }
             }
             else -> {
-                if (!k.isDir) {
-                    SheetRow(Icons.Default.Visibility, "Open") { vm.openPath(k.path); set(null) }
-                    SheetRow(Icons.Default.Edit, "Edit") { vm.openPath(k.path, edit = true); set(null) }
-                    SheetRow(Icons.Default.OpenInNew, "Open with") { sendFile(ctx, java.io.File(e.path, k.path), false); set(null) }
-                    SheetRow(Icons.Default.Share, "Share") { sendFile(ctx, java.io.File(e.path, k.path), true); set(null) }
+                val items = buildList<@Composable (Modifier) -> Unit> {
+                    if (!k.isDir) {
+                        add { m -> SheetRow(Icons.Default.Visibility, "Open", modifier = m, tile = true) { vm.openPath(k.path); set(null) } }
+                        add { m -> SheetRow(Icons.Default.Edit, "Edit", modifier = m, tile = true) { vm.openPath(k.path, edit = true); set(null) } }
+                        add { m -> SheetRow(Icons.Default.OpenInNew, "Open with", modifier = m, tile = true) { sendFile(ctx, java.io.File(e.path, k.path), false); set(null) } }
+                        add { m -> SheetRow(Icons.Default.Share, "Share", modifier = m, tile = true) { sendFile(ctx, java.io.File(e.path, k.path), true); set(null) } }
+                        add { m -> SheetRow(Icons.Default.History, "History", modifier = m, tile = true) { set(SheetKind.History(e.id, k.path)) } }
+                        add { m -> SheetRow(Icons.Default.Person, "Blame", modifier = m, tile = true) { set(SheetKind.Blame(e.id, k.path)) } }
+                    }
+                    add { m -> SheetRow(Icons.Default.DriveFileRenameOutline, "Rename", modifier = m, tile = true) { text = name; mode = "rename" } }
+                    add { m -> SheetRow(Icons.Default.DriveFileMove, "Move", modifier = m, tile = true) { text = k.path.substringBeforeLast('/', ""); mode = "move" } }
                 }
-                if (!k.isDir) {
-                    SheetRow(Icons.Default.History, "History") { set(SheetKind.History(e.id, k.path)) }
-                    SheetRow(Icons.Default.Person, "Blame") { set(SheetKind.Blame(e.id, k.path)) }
-                }
-                SheetRow(Icons.Default.DriveFileRenameOutline, "Rename") { text = name; mode = "rename" }
-                SheetRow(Icons.Default.DriveFileMove, "Move") { text = k.path.substringBeforeLast('/', ""); mode = "move" }
-                SheetRow(Icons.Default.Delete, "Delete", sub = if (k.isDir) "Removes the folder and everything in it" else null, danger = true) { deleting = true }
+                SheetGrid(items)
+                SheetRow(Icons.Default.Delete, "Delete", sub = if (k.isDir) "Removes the folder and everything in it" else null, danger = true, tile = true) { deleting = true }
             }
         }
     }
