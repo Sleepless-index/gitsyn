@@ -1,6 +1,8 @@
 package app.gitsync.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -96,14 +98,21 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
             HorizontalDivider(color = p.border)
         }
 
+        val density = LocalDensity.current.density
         AnimatedContent(
             targetState = d,
             modifier = Modifier.weight(1f),
             contentKey = { Triple(it.commit?.commit?.sha, it.tab, it.sub) },
             transitionSpec = {
-                fun depth(s: DetailState) = (if (s.commit != null) 1000 else 0) + s.tab * 100 +
+                fun depth(s: DetailState) = (if (s.commit != null) 1000 else 0) +
                     s.sub.split('/').count { it.isNotEmpty() }
-                slideFade(depth(targetState) >= depth(initialState))
+                // switching tabs and going into a folder or commit move differently, as in DropSauce
+                if (initialState.tab != targetState.tab && initialState.commit == null && targetState.commit == null) {
+                    tabSwitch(targetState.tab > initialState.tab, density)
+                } else {
+                    val forward = depth(targetState) >= depth(initialState)
+                    pageEnter(forward, density) togetherWith pageExit(forward, density)
+                }
             },
             label = "detail",
         ) { s ->
@@ -122,7 +131,6 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
         AnimatedVisibility(commit == null && d.tab != 3 && !WindowInsets.isImeVisible) {
             Dock(
                 st, busy,
-                onFetch = { vm.fetch(e.id) },
                 onPull = { vm.pull(e.id) }, onPullOptions = { openSheet(SheetKind.Pull(e.id)) },
                 onPush = { vm.push(e.id, false) }, onPushOptions = { openSheet(SheetKind.Push(e.id)) },
             )
@@ -137,7 +145,6 @@ fun DetailScreen(vm: AppViewModel, ui: UiState, d: DetailState, openSheet: (Shee
 @Composable
 private fun Dock(
     st: RepoStatus, busy: Boolean,
-    onFetch: () -> Unit,
     onPull: () -> Unit, onPullOptions: () -> Unit,
     onPush: () -> Unit, onPushOptions: () -> Unit,
 ) {
@@ -150,9 +157,8 @@ private fun Dock(
             Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            DockButton("Fetch", Icons.Default.Sync, !busy, Modifier.weight(1f), onClick = onFetch)
-            DockButton("Pull", Icons.Default.CloudDownload, !busy, Modifier.weight(1.3f), !pushFirst, st.behind, onPull, onPullOptions)
-            DockButton("Push", Icons.Default.CloudUpload, !busy, Modifier.weight(1.3f), pushFirst, st.ahead, onPush, onPushOptions)
+            DockButton("Pull", Icons.Default.CloudDownload, !busy, Modifier.weight(1f), !pushFirst, st.behind, onPull, onPullOptions)
+            DockButton("Push", Icons.Default.CloudUpload, !busy, Modifier.weight(1f), pushFirst, st.ahead, onPush, onPushOptions)
         }
     }
 }

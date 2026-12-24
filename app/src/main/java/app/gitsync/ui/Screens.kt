@@ -69,6 +69,7 @@ fun GitsyncApp(vm: AppViewModel) {
     var shownFile by remember { mutableStateOf(d.file) }
     if (d.file != null) shownFile = d.file
 
+    val density = LocalDensity.current.density
     GitsyncTheme(dark) {
         val p = pal()
         Surface(Modifier.fillMaxSize(), color = p.bgApp, contentColor = p.text) {
@@ -80,7 +81,7 @@ fun GitsyncApp(vm: AppViewModel) {
                     var navHeight by remember { mutableIntStateOf(0) }
                     val navSpace = with(LocalDensity.current) { navHeight.toDp() }
                     CompositionLocalProvider(LocalNavSpace provides navSpace) {
-                        AnimatedContent(tab, Modifier.fillMaxSize().statusBarsPadding(), transitionSpec = { slideFade(targetState > initialState) }, label = "tab") { t ->
+                        AnimatedContent(tab, Modifier.fillMaxSize().statusBarsPadding(), transitionSpec = { tabSwitch(targetState > initialState, density) }, label = "tab") { t ->
                             Box(Modifier.fillMaxSize()) {
                                 when (t) {
                                     0 -> ReposScreen(vm, ui) { sheet = SheetKind.Clone }
@@ -112,14 +113,14 @@ fun GitsyncApp(vm: AppViewModel) {
                     }
                     AnimatedVisibility(
                         visible = d.repoId != null,
-                        enter = slideInHorizontally { it } + fadeIn(),
-                        exit = slideOutHorizontally { it } + fadeOut(),
+                        enter = pageEnter(true, density),
+                        exit = pageExit(false, density),
                     ) { DetailScreen(vm, ui, if (d.repoId != null) d else shownDetail) { sheet = it } }
 
                     AnimatedVisibility(
                         visible = d.file != null,
-                        enter = slideInVertically { it / 4 } + fadeIn(),
-                        exit = slideOutVertically { it / 4 } + fadeOut(),
+                        enter = pageEnter(true, density),
+                        exit = pageExit(false, density),
                     ) {
                         (d.file ?: shownFile)?.let { FileScreen(vm, shownDetail.repoId, it, d.editFile) }
                     }
@@ -217,7 +218,7 @@ private fun statusWords(st: RepoStatus): String {
     if (st.changes > 0) parts += "${st.changes} ${if (st.changes == 1) "change" else "changes"} not committed"
     if (st.ahead > 0) parts += "${st.ahead} to push"
     if (st.behind > 0) parts += "${st.behind} to pull"
-    return if (parts.isEmpty()) "Synced" else parts.joinToString(", ")
+    return parts.joinToString(", ") // nothing to say when synced
 }
 
 @Composable
@@ -231,16 +232,20 @@ private fun RepoRow(vm: AppViewModel, ui: UiState, r: app.gitsync.data.RepoEntry
             Box(Modifier.width(5.dp).fillMaxHeight().background(if (busy) p.accent else stateColor(st.state, p)))
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.weight(1f)) {
+                    Row(Modifier.weight(1f, fill = false)) {
                         if (r.owner.isNotBlank()) Txt("${r.owner} / ", 13, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                         Txt(r.name, 13, FontWeight.SemiBold, maxLines = 1)
                     }
-                    if (busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = p.accent)
+                    BranchChip(r.branch)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Txt(statusWords(st), 12, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f))
-                    BranchChip(r.branch)
-                    if (st.lastCommit > 0) Txt(ago(st.lastCommit), 11, color = p.muted, maxLines = 1)
+                    val meta = listOfNotNull(
+                        st.sizeBytes.takeIf { it >= 0 }?.let { android.text.format.Formatter.formatShortFileSize(LocalContext.current, it) },
+                        st.lastCommit.takeIf { it > 0 }?.let { ago(it) },
+                    ).joinToString("  ·  ")
+                    if (meta.isNotEmpty()) Txt(meta, 12, color = p.muted, maxLines = 1)
+                    if (busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = p.accent)
                 }
             }
         }

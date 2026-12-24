@@ -28,6 +28,7 @@ data class RepoStatus(
     val conflicts: List<String> = emptyList(),
     val message: String? = null,
     val lastCommit: Long = 0L,
+    val sizeBytes: Long = -1L, // whole repo folder including .git; -1 until measured
 )
 
 data class BranchItem(val name: String, val local: Boolean, val time: Long)

@@ -165,6 +165,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(log = store.log()) }
     }
 
+    private val sizeMeasured = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Walking a big folder is slow, so reuse a size measured in the last 30 seconds. */
+    private fun folderSize(e: RepoEntry): Long {
+        val old = _ui.value.statuses[e.id]?.sizeBytes ?: -1L
+        val now = System.currentTimeMillis()
+        if (old >= 0 && now - (sizeMeasured[e.id] ?: 0L) < 30_000) return old
+        sizeMeasured[e.id] = now
+        return dirSize(java.io.File(e.path))
+    }
+
     private fun refreshStatus(e: RepoEntry) {
         val s = try {
             val st = GitOps.status(e)
@@ -172,7 +183,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (t: Throwable) {
             RepoStatus(RepoState.ERROR, message = t.message)
         }
-        _ui.update { it.copy(statuses = it.statuses + (e.id to s)) }
+        val sized = s.copy(sizeBytes = folderSize(e))
+        _ui.update { it.copy(statuses = it.statuses + (e.id to sized)) }
     }
 
     suspend fun avatar(commit: CommitItem): Bitmap? {
@@ -228,6 +240,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 toast("${e.name}: $m")
             } finally {
                 reloadRepos()
+                sizeMeasured.remove(id) // the operation may have changed what is on disk
                 refreshStatus(repo(id) ?: e)
                 _ui.update { it.copy(busy = it.busy - id) }
                 if (_d.value.repoId == id) reloadDetailBlocking()
@@ -767,3 +780,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+/** Total bytes of the files under [dir], without following symlinks; -1 if it can't be read. */
+private fun dirSize(dir: java.io.File): Long = runCatching {
+    if (!dir.isDirectory) return@runCatching -1L
+    var total = 0L
+    java.nio.file.Files.walkFileTree(dir.toPath(), object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+        override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+            if (attrs.isRegularFile) total += attrs.size()
+            return java.nio.file.FileVisitResult.CONTINUE
+        }
+        override fun visitFileFailed(file: java.nio.file.Path, exc: java.io.IOException) = java.nio.file.FileVisitResult.CONTINUE
+    })
+    total
+}.getOrDefault(-1L)

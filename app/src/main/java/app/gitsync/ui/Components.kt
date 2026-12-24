@@ -4,7 +4,15 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
@@ -183,12 +191,34 @@ fun SwitchRow(title: String, checked: Boolean, sub: String? = null, onChange: (B
 /** Set by SheetHost so a sheet can slide while its scrim fades. */
 val LocalSheetScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
-/** Slide + fade used when moving forward or back between sibling pages. */
-fun slideFade(forward: Boolean): ContentTransform {
+private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+
+/**
+ * Switching between sibling tabs, timed like DropSauce's bottom bar: the old tab clears in 80ms,
+ * then the new one arrives from the side it sits on, growing slightly. [density] converts dp to px.
+ */
+fun tabSwitch(forward: Boolean, density: Float): ContentTransform {
     val dir = if (forward) 1 else -1
-    return (slideInHorizontally(tween(220)) { dir * it / 5 } + fadeIn(tween(220)))
-        .togetherWith(slideOutHorizontally(tween(220)) { -dir * it / 5 } + fadeOut(tween(120)))
+    val inSpec = tween<Float>(185, delayMillis = 80, easing = EmphasizedDecelerate)
+    val enter = fadeIn(tween(160, delayMillis = 80, easing = LinearOutSlowInEasing)) +
+        slideInHorizontally(tween(185, delayMillis = 80, easing = EmphasizedDecelerate)) { (dir * 24 * density).toInt() } +
+        scaleIn(inSpec, initialScale = 0.97f)
+    val exit = fadeOut(tween(80, easing = FastOutLinearInEasing)) +
+        slideOutHorizontally(tween(80, easing = EmphasizedAccelerate)) { (-dir * 18 * density).toInt() } +
+        scaleOut(tween(80, easing = EmphasizedAccelerate), targetScale = 0.985f)
+    return enter togetherWith exit
 }
+
+/** Opening a page (Material shared axis X, as DropSauce does for sub-screens). */
+fun pageEnter(forward: Boolean, density: Float): EnterTransition =
+    fadeIn(tween(210, delayMillis = 90, easing = LinearOutSlowInEasing)) +
+        slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { ((if (forward) 30 else -30) * density).toInt() }
+
+/** Leaving a page: the other half of [pageEnter]. */
+fun pageExit(forward: Boolean, density: Float): ExitTransition =
+    fadeOut(tween(90, easing = FastOutLinearInEasing)) +
+        slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { ((if (forward) -30 else 30) * density).toInt() }
 
 /**
  * Drawn inside the activity window on purpose. Material's ModalBottomSheet opens its own window whose
